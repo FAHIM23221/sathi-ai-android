@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sathi_ai/models/models.dart';
+import 'package:sathi_ai/services/device_action_service.dart';
 import 'package:sathi_ai/services/gemini_service.dart';
 import 'package:sathi_ai/services/voice_service.dart';
 
@@ -46,13 +47,22 @@ void main() {
     final rawPcm = Uint8List.fromList([0, 0, 1, 0, 2, 0]);
     final wrapped = VoiceService.ensureWavBytesForTest(rawPcm, 'audio/L16;rate=24000');
     expect(wrapped.length, 44 + rawPcm.length);
-    // "RIFF"
     expect(wrapped.sublist(0, 4), [0x52, 0x49, 0x46, 0x46]);
-    // "WAVE"
     expect(wrapped.sublist(8, 12), [0x57, 0x41, 0x56, 0x45]);
 
-    // Passing already-wrapped WAV must NOT double-wrap
     final untouched = VoiceService.ensureWavBytesForTest(wrapped, 'audio/wav');
     expect(untouched.length, wrapped.length);
+  });
+
+  test('DeviceActionService detects camera, torch, and app launch commands in EN and BN', () {
+    final actions = DeviceActionService();
+    expect(actions.detectLocalCommand('open camera')?.type, 'open_camera');
+    expect(actions.detectLocalCommand('ক্যামেরা খোলো')?.type, 'open_camera');
+    expect(actions.detectLocalCommand('torch on')?.type, 'torch_on');
+    expect(actions.detectLocalCommand('টর্চ বন্ধ করো')?.type, 'torch_off');
+    expect(actions.detectLocalCommand('open whatsapp')?.type, 'open_app');
+    expect(actions.detectLocalCommand('open whatsapp')?.target, 'whatsapp');
+    expect(actions.detectLocalCommand('ইউটিউব খোলো')?.type, 'open_app');
+    expect(actions.detectLocalCommand('ইউটিউব খোলো')?.target, 'ইউটিউব');
   });
 }

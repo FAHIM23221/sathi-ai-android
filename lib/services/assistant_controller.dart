@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import 'awareness_service.dart';
 import 'cloud_sync_service.dart';
+import 'device_action_service.dart';
 import 'gemini_service.dart';
 import 'storage_service.dart';
 import 'voice_service.dart';
@@ -43,6 +44,7 @@ class AssistantController extends ChangeNotifier {
   final VoiceService _voice = VoiceService();
   final GeminiService _gemini = GeminiService();
   final CloudSyncService _cloud = CloudSyncService();
+  final DeviceActionService _actions = DeviceActionService();
   final ImagePicker _picker = ImagePicker();
 
   bool initialized = false;
@@ -287,6 +289,22 @@ class AssistantController extends ChangeNotifier {
     if (result.searchQuery != null && result.searchQuery!.isNotEmpty) {
       skillTag = 'Web Search';
       await openWebSearch(result.searchQuery!);
+    }
+
+    final actionToRun = result.action ?? _actions.detectLocalCommand(text);
+    if (actionToRun != null) {
+      final exec = await _actions.execute(
+        actionToRun,
+        onWebSearch: openWebSearch,
+        onYouTubeSearch: openYouTubeSearch,
+        onMaps: openMaps,
+        onDial: openDialer,
+      );
+      if (exec.tag != null) {
+        skillTag = skillTag == null ? exec.tag : '$skillTag • ${exec.tag}';
+      } else if (exec.fallbackNoticeBn != null) {
+        statusBanner = exec.fallbackNoticeBn;
+      }
     }
 
     if (result.usedDemoMode && skillTag == null) {

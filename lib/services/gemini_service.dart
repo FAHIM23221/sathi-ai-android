@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/models.dart';
+import 'device_action_service.dart';
 
 class GeminiMemoryDraft {
   const GeminiMemoryDraft({required this.text, required this.category});
@@ -21,6 +22,7 @@ class GeminiTurnResult {
     this.newMemories = const [],
     this.newTasks = const [],
     this.searchQuery,
+    this.action,
     this.usedDemoMode = false,
   });
 
@@ -29,6 +31,7 @@ class GeminiTurnResult {
   final List<GeminiMemoryDraft> newMemories;
   final List<GeminiTaskDraft> newTasks;
   final String? searchQuery;
+  final DeviceActionDraft? action;
   final bool usedDemoMode;
 }
 
@@ -261,9 +264,11 @@ $memoryLines
 PENDING TO-DO TASKS:
 $taskLines
 
-LANGUAGE RULES:
+LANGUAGE & BEHAVIOR RULES:
 - Default language is natural conversational Bengali (বাংলা লিপিতে), lightly mixed with everyday English words where natural (e.g. "battery", "task", "charger", "remind", "plan").
 - Write replies like real spoken human dialogue (e.g. "হুম...", "শোনো না...", natural punctuation and warm pauses, short 1–3 sentences) so Gemini Neural TTS sounds emotional and lifelike—never formal, robotic, or bullet-heavy.
+- Do NOT repeatedly mention the phone's battery level in unrelated replies! Only mention battery when the user asks about battery/charge OR when Low battery flag is true (<= 15% and not charging).
+- YOU HAVE REAL ANDROID PHONE CONTROL! When the user asks to open camera, gallery, settings, wifi, flashlight/torch, set alarm, set timer, open an installed app (YouTube, WhatsApp, Facebook, Chrome, Instagram, Maps, bKash, Nagad, Calculator, etc.), call a number, search YouTube/Maps/Google—ACTUALLY return the matching "action" object AND confirm warmly in your reply (NEVER say "I cannot open camera directly"!).
 
 OUTPUT FORMAT (STRICT JSON ONLY):
 Return a single JSON object with these keys:
@@ -272,8 +277,16 @@ Return a single JSON object with these keys:
   "mood": "one of: calm | happy | caring | curious | worried",
   "new_memories": [{"text": "short durable fact in Bangla/English", "category": "user|habit|people|preference|event"}],
   "new_tasks": [{"title": "actionable task", "dueLabel": "optional time/day label or null"}],
-  "search_query": "optional short web search query ONLY if user explicitly asks to search Google/web, else null"
+  "search_query": "optional short web search query ONLY if user explicitly asks to search Google/web, else null",
+  "action": {
+    "type": "open_camera | open_gallery | open_app | set_alarm | set_timer | torch_on | torch_off | open_settings | open_wifi | dial | maps | youtube | web_search",
+    "target": "app name / phone number / query / alarm label or null",
+    "hour": 7,
+    "minute": 30,
+    "seconds": 300
+  }
 }
+Set "action" to null if no phone action was requested.
 Do not include new_memories unless the user actually shared a new personal fact, habit, person, preference, or event.
 Do not include new_tasks unless the user asked to add/remind a task or plan something actionable.
 ''';
@@ -321,12 +334,14 @@ Do not include new_tasks unless the user asked to add/remind a task or plan some
         }
       }
       final searchQuery = (json['search_query'] as String?)?.trim();
+      final action = DeviceActionDraft.fromJson(json['action']);
       return GeminiTurnResult(
         reply: reply.isEmpty ? rawText : reply,
         mood: mood,
         newMemories: newMemories,
         newTasks: newTasks,
         searchQuery: (searchQuery != null && searchQuery.isNotEmpty) ? searchQuery : null,
+        action: action,
       );
     } catch (_) {
       return GeminiTurnResult(
@@ -355,6 +370,27 @@ Do not include new_tasks unless the user asked to add/remind a task or plan some
         reply:
             'ছবিটা পেয়েছি! Settings-এ তোমার Gemini API Key বসালে আমি ছবিটা সত্যিই দেখে বিস্তারিত বলতে পারব।',
         mood: AssistantMood.curious,
+        usedDemoMode: true,
+      );
+    }
+
+    final localAction = DeviceActionService().detectLocalCommand(userMessage);
+    if (localAction != null) {
+      final reply = switch (localAction.type) {
+        'open_camera' => 'ঠিক আছে $userName, ক্যামেরা খুলে দিচ্ছি!',
+        'open_gallery' => 'গ্যালারি খুলে দিচ্ছি!',
+        'open_settings' => 'ফোনের Settings খুলে দিচ্ছি!',
+        'open_wifi' => 'ইন্টারনেট প্যানেল খুলে দিচ্ছি!',
+        'torch_on' => 'টর্চ জ্বালিয়ে দিলাম!',
+        'torch_off' => 'টর্চ বন্ধ করে দিলাম!',
+        'open_app' => '${localAction.target ?? "অ্যাপ"} খুলে দিচ্ছি!',
+        'dial' => '${localAction.target ?? "নম্বর"} ডায়াল করছি!',
+        _ => 'ঠিক আছে, কাজটা করে দিচ্ছি!',
+      };
+      return GeminiTurnResult(
+        reply: reply,
+        mood: AssistantMood.happy,
+        action: localAction,
         usedDemoMode: true,
       );
     }
