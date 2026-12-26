@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../models/models.dart';
+import 'device_action_service.dart';
 
 class VoiceSpeakResult {
   const VoiceSpeakResult({required this.usedNeural, this.noticeBn});
@@ -153,9 +154,11 @@ class VoiceService {
     required String voiceName,
     required String style,
   }) async {
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$ttsModel:generateContent?key=$apiKey',
-    );
+    final ttsCandidates = <String>{
+      ttsModel,
+      'gemini-3.8-flash-lite-tts',
+      'gemini-3.8-flash-tts',
+    }.toList();
 
     final body = {
       'contents': [
@@ -183,56 +186,67 @@ class VoiceService {
       },
     };
 
-    try {
-      final resp = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 25));
+    String lastErr = 'নেটওয়ার্ক ত্রুটি';
+    for (final candidate in ttsCandidates) {
+      final uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/$candidate:generateContent?key=$apiKey',
+      );
+      try {
+        final resp = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(seconds: 25));
 
-      if (resp.statusCode != 200) {
-        String err = 'HTTP ${resp.statusCode}';
-        try {
-          final parsed = jsonDecode(resp.body) as Map<String, dynamic>;
-          err = (parsed['error']?['message'] as String?) ?? err;
-        } catch (_) {}
-        return err.length > 70 ? err.substring(0, 70) : err;
-      }
-
-      final json = jsonDecode(resp.body) as Map<String, dynamic>;
-      final candidates = json['candidates'] as List<dynamic>? ?? [];
-      if (candidates.isEmpty) return 'অডিও পাওয়া যায়নি';
-
-      final parts = (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
-      Map<String, dynamic>? inlineData;
-      for (final p in parts) {
-        if (p is Map<String, dynamic> && p['inlineData'] is Map<String, dynamic>) {
-          inlineData = p['inlineData'] as Map<String, dynamic>;
-          break;
+        if (resp.statusCode != 200) {
+          String err = 'HTTP ${resp.statusCode}';
+          try {
+            final parsed = jsonDecode(resp.body) as Map<String, dynamic>;
+            err = (parsed['error']?['message'] as String?) ?? err;
+          } catch (_) {}
+          lastErr = err.length > 70 ? err.substring(0, 70) : err;
+          final transient = resp.statusCode == 429 ||
+              resp.statusCode == 503 ||
+              resp.statusCode == 500 ||
+              err.toLowerCase().contains('high demand');
+          if (!transient) return lastErr;
+          continue;
         }
+
+        final json = jsonDecode(resp.body) as Map<String, dynamic>;
+        final candidates = json['candidates'] as List<dynamic>? ?? [];
+        if (candidates.isEmpty) return 'অডিও পাওয়া যায়নি';
+
+        final parts = (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
+        Map<String, dynamic>? inlineData;
+        for (final p in parts) {
+          if (p is Map<String, dynamic> && p['inlineData'] is Map<String, dynamic>) {
+            inlineData = p['inlineData'] as Map<String, dynamic>;
+            break;
+          }
+        }
+        if (inlineData == null) return 'অডিও ডাটা খালি';
+
+        final b64 = inlineData['data'] as String? ?? '';
+        if (b64.isEmpty) return 'অডিও ডাটা খালি';
+        final mime = (inlineData['mimeType'] as String? ?? '').toLowerCase();
+        final rawBytes = base64Decode(b64);
+
+        final wavBytes = _ensureWavBytes(rawBytes, mime);
+
+        final dir = await getTemporaryDirectory();
+        final file = File('${dir.path}/sathi_tts_latest.wav');
+        await file.writeAsBytes(wavBytes, flush: true);
+
+        await _player.play(DeviceFileSource(file.path));
+        return null;
+      } catch (_) {
+        lastErr = 'নেটওয়ার্ক ত্রুটি';
       }
-      if (inlineData == null) return 'অডিও ডাটা খালি';
-
-      final b64 = inlineData['data'] as String? ?? '';
-      if (b64.isEmpty) return 'অডিও ডাটা খালি';
-      final mime = (inlineData['mimeType'] as String? ?? '').toLowerCase();
-      final rawBytes = base64Decode(b64);
-
-      // Avoid double-WAV header: Gemini 3.8 unary returns complete RIFF WAV by default,
-      // while older/PCM endpoints return headerless 16-bit LE mono 24 kHz PCM.
-      final wavBytes = _ensureWavBytes(rawBytes, mime);
-
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/sathi_tts_latest.wav');
-      await file.writeAsBytes(wavBytes, flush: true);
-
-      await _player.play(DeviceFileSource(file.path));
-      return null;
-    } catch (e) {
-      return 'নেটওয়ার্ক ত্রুটি';
     }
+    return lastErr;
   }
 
   /// Wraps raw PCM bytes in a 44-byte RIFF WAV header ONLY if no RIFF header is present.
@@ -341,34 +355,48 @@ class VoiceService {
     _emitSpeaking(false);
   }
 
+  VoidCallback? onListenEnded;
+  bool get isSpeechActive => _stt.isListening;
+
   Future<bool> startListening({
     required String locale,
     required void Function(String recognized, bool isFinal) onResult,
+    bool muteBeep = true,
   }) async {
     try {
+      if (muteBeep) {
+        await DeviceActionService.setBeepMuted(true);
+      }
+
       if (!_sttInitialized) {
         _sttInitialized = await _stt.initialize(
           onStatus: (status) {
             if (status == 'done' || status == 'notListening') {
               onListeningChanged?.call(false);
               onSoundLevel?.call(0);
+              onListenEnded?.call();
             }
           },
           onError: (_) {
             onListeningChanged?.call(false);
             onSoundLevel?.call(0);
+            onListenEnded?.call();
           },
         );
       }
       if (!_sttInitialized) return false;
 
+      if (_stt.isListening) return true;
+
       onListeningChanged?.call(true);
       await _stt.listen(
+        listenFor: const Duration(seconds: 30),
+        pauseFor: const Duration(seconds: 3),
         listenOptions: SpeechListenOptions(
           localeId: locale,
           partialResults: true,
           cancelOnError: true,
-          listenMode: ListenMode.confirmation,
+          listenMode: ListenMode.dictation,
         ),
         onSoundLevelChange: (level) {
           final normalized = ((level + 2) / 12).clamp(0.0, 1.0);
@@ -381,22 +409,31 @@ class VoiceService {
       return true;
     } catch (_) {
       onListeningChanged?.call(false);
+      onListenEnded?.call();
       return false;
     }
   }
 
-  Future<void> stopListening() async {
+  Future<void> stopListening({bool unmuteBeep = false}) async {
     try {
-      await _stt.stop();
+      if (_stt.isListening) {
+        await _stt.stop();
+      }
     } catch (_) {}
     onListeningChanged?.call(false);
     onSoundLevel?.call(0);
+    if (unmuteBeep) {
+      await DeviceActionService.setBeepMuted(false);
+    }
   }
+
+  Future<void> restoreSystemAudio() => DeviceActionService.setBeepMuted(false);
 
   void dispose() {
     _pulseTimer?.cancel();
     _player.dispose();
     _tts.stop();
     _stt.stop();
+    DeviceActionService.setBeepMuted(false);
   }
 }

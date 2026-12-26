@@ -227,6 +227,17 @@ class _SettingsTabState extends State<SettingsTab> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              title: const Text('অলওয়েজ-অন মাইক্রোফোন (বীপ ছাড়া)', style: TextStyle(color: Colors.white)),
+              subtitle: const Text(
+                'অ্যাপ খোলা থাকলে মাইক চুপচাপ চালু থাকবে, কথা বললেই শুনবে এবং বীপ সাউন্ড বন্ধ রাখবে',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              value: c.settings.alwaysOnMic,
+              activeThumbColor: accent,
+              onChanged: (v) => c.setAlwaysOnMic(v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               title: const Text('Gemini 3.8 Neural AI Voice', style: TextStyle(color: Colors.white)),
               subtitle: const Text(
                 'রোবোটিক সিস্টেম TTS বাদ দিয়ে ইমোশনাল মানুষের মতো ভয়েস ব্যবহার করবে (একই Gemini API Key দিয়েই চলে)',

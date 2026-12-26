@@ -63,9 +63,6 @@ class GeminiService {
     }
 
     final cleanModel = model.trim().isEmpty ? 'gemini-3.5-flash-lite' : model.trim();
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$cleanKey',
-    );
 
     final systemPrompt = _buildSystemPrompt(
       character: character,
@@ -124,6 +121,13 @@ class GeminiService {
       contents.removeAt(0);
     }
 
+    final modelsToTry = <String>{
+      cleanModel,
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-2.5-flash-lite',
+    }.toList();
+
     final body = {
       'systemInstruction': {
         'parts': [
@@ -138,49 +142,74 @@ class GeminiService {
       },
     };
 
-    try {
-      final resp = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 25));
+    String lastError = 'API ব্যস্ত আছে';
+    for (int i = 0; i < modelsToTry.length; i++) {
+      final candidateModel = modelsToTry[i];
+      final targetUri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent?key=$cleanKey',
+      );
+      try {
+        final resp = await http
+            .post(
+              targetUri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(seconds: 25));
 
-      if (resp.statusCode != 200) {
+        if (resp.statusCode == 200) {
+          final data = jsonDecode(resp.body) as Map<String, dynamic>;
+          final candidates = data['candidates'] as List<dynamic>? ?? [];
+          if (candidates.isEmpty) {
+            return const GeminiTurnResult(
+              reply: 'উত্তর তৈরি করতে পারিনি—আবার একটু অন্যভাবে বলবে?',
+              mood: AssistantMood.curious,
+            );
+          }
+          final parts = (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
+          final rawText = parts
+              .whereType<Map<String, dynamic>>()
+              .map((p) => p['text'] as String? ?? '')
+              .join()
+              .trim();
+
+          return _parseStructuredReply(rawText);
+        }
+
         String errMsg = 'HTTP ${resp.statusCode}';
         try {
           final parsedErr = jsonDecode(resp.body) as Map<String, dynamic>;
           errMsg = (parsedErr['error']?['message'] as String?) ?? errMsg;
         } catch (_) {}
-        return GeminiTurnResult(
-          reply: 'Gemini API-তে সমস্যা হয়েছে ($errMsg)। Settings-এ গিয়ে API Key বা মডেল নাম চেক করো।',
-          mood: AssistantMood.worried,
-        );
-      }
+        lastError = errMsg;
 
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      final candidates = data['candidates'] as List<dynamic>? ?? [];
-      if (candidates.isEmpty) {
-        return const GeminiTurnResult(
-          reply: 'উত্তর তৈরি করতে পারিনি—আবার একটু অন্যভাবে বলবে?',
-          mood: AssistantMood.curious,
-        );
-      }
-      final parts = (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
-      final rawText = parts
-          .whereType<Map<String, dynamic>>()
-          .map((p) => p['text'] as String? ?? '')
-          .join()
-          .trim();
+        final isTransient = resp.statusCode == 429 ||
+            resp.statusCode == 503 ||
+            resp.statusCode == 500 ||
+            resp.statusCode == 504 ||
+            errMsg.toLowerCase().contains('high demand') ||
+            errMsg.toLowerCase().contains('overloaded') ||
+            errMsg.toLowerCase().contains('not found');
 
-      return _parseStructuredReply(rawText);
-    } catch (e) {
-      return GeminiTurnResult(
-        reply: 'ইন্টারনেট বা API কানেকশনে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করো।',
-        mood: AssistantMood.worried,
-      );
+        if (!isTransient) {
+          return GeminiTurnResult(
+            reply: 'Gemini API-তে সমস্যা হয়েছে ($errMsg)। Settings-এ গিয়ে API Key বা মডেল নাম চেক করো।',
+            mood: AssistantMood.worried,
+          );
+        }
+        // Small pause before trying the fallback model
+        if (i < modelsToTry.length - 1) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
+      } catch (_) {
+        lastError = 'নেটওয়ার্ক ত্রুটি';
+      }
     }
+
+    return GeminiTurnResult(
+      reply: 'এই মুহূর্তে Gemini সার্ভার একটু ব্যস্ত ($lastError)। কয়েক সেকেন্ড পর আবার বলো তো!',
+      mood: AssistantMood.worried,
+    );
   }
 
   Future<(bool, String)> testConnection({

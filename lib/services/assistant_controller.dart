@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -15,11 +16,17 @@ class AssistantController extends ChangeNotifier {
     _voice.onSpeakingChanged = (speaking) {
       isSpeaking = speaking;
       if (speaking) {
+        _restartMicTimer?.cancel();
         mood = AssistantMood.speaking;
         soundLevel = 0.65;
-      } else if (!isListening && !isThinking) {
-        mood = _baseMood;
-        soundLevel = 0.0;
+      } else {
+        if (!isListening && !isThinking) {
+          mood = _baseMood;
+          soundLevel = 0.0;
+        }
+        if (settings.alwaysOnMic && _isAppForeground && !_micPausedByUser && !isThinking) {
+          _scheduleAlwaysOnRestart(delayMs: 420);
+        }
       }
       notifyListeners();
     };
@@ -37,7 +44,25 @@ class AssistantController extends ChangeNotifier {
       soundLevel = lvl;
       notifyListeners();
     };
+    _voice.onListenEnded = () {
+      if (settings.alwaysOnMic &&
+          _isAppForeground &&
+          !_micPausedByUser &&
+          !isSpeaking &&
+          !isThinking) {
+        _scheduleAlwaysOnRestart(delayMs: 550);
+      }
+    };
   }
+
+  Timer? _restartMicTimer;
+  bool _isAppForeground = true;
+  bool _micPausedByUser = false;
+  bool _disposed = false;
+  int _consecutiveMicFailures = 0;
+
+  bool get isAlwaysOnLiveActive =>
+      settings.alwaysOnMic && _isAppForeground && !_micPausedByUser;
 
   final StorageService _storage = StorageService();
   final AwarenessService _awareness = AwarenessService();
@@ -125,6 +150,82 @@ class AssistantController extends ChangeNotifier {
 
     initialized = true;
     notifyListeners();
+
+    if (settings.alwaysOnMic && _isAppForeground && !_micPausedByUser) {
+      _scheduleAlwaysOnRestart(delayMs: 650);
+    }
+  }
+
+  Future<void> setAppForeground(bool isForeground) async {
+    _isAppForeground = isForeground;
+    if (!isForeground) {
+      _restartMicTimer?.cancel();
+      await _voice.stopListening(unmuteBeep: true);
+    } else if (initialized && settings.alwaysOnMic && !_micPausedByUser && !isSpeaking && !isThinking) {
+      _scheduleAlwaysOnRestart(delayMs: 500);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setAlwaysOnMic(bool enabled) async {
+    settings = settings.copyWith(alwaysOnMic: enabled);
+    await _storage.saveSettings(settings);
+    _micPausedByUser = !enabled;
+    _consecutiveMicFailures = 0;
+    if (enabled) {
+      if (_isAppForeground && !isSpeaking && !isThinking) {
+        _scheduleAlwaysOnRestart(delayMs: 250);
+      }
+    } else {
+      _restartMicTimer?.cancel();
+      await _voice.stopListening(unmuteBeep: true);
+    }
+    notifyListeners();
+  }
+
+  void _scheduleAlwaysOnRestart({int delayMs = 550}) {
+    if (_disposed || !settings.alwaysOnMic || !_isAppForeground || _micPausedByUser) return;
+    if (isSpeaking || isThinking) return;
+    _restartMicTimer?.cancel();
+    final backoff = _consecutiveMicFailures >= 3 ? 1800 : delayMs;
+    _restartMicTimer = Timer(Duration(milliseconds: backoff), () {
+      if (_disposed || !settings.alwaysOnMic || !_isAppForeground || _micPausedByUser) return;
+      if (isSpeaking || isThinking || _voice.isSpeechActive) return;
+      _startSilentListening(fromAutoLoop: true);
+    });
+  }
+
+  Future<void> _startSilentListening({bool fromAutoLoop = false}) async {
+    await _voice.stopSpeaking();
+    liveTranscript = '';
+    final ok = await _voice.startListening(
+      locale: settings.voiceLocale,
+      muteBeep: true,
+      onResult: (words, isFinal) async {
+        _consecutiveMicFailures = 0;
+        liveTranscript = words;
+        notifyListeners();
+        if (isFinal && words.trim().isNotEmpty) {
+          final finalText = words.trim();
+          liveTranscript = '';
+          _restartMicTimer?.cancel();
+          await _voice.stopListening(unmuteBeep: false);
+          await sendMessage(finalText);
+        }
+      },
+    );
+    if (!ok) {
+      _consecutiveMicFailures++;
+      if (!fromAutoLoop || _consecutiveMicFailures == 1) {
+        statusBanner = 'মাইক্রোফোন পারমিশন বা স্পিচ রিকগনিশন পাওয়া যায়নি।';
+        notifyListeners();
+      }
+      if (settings.alwaysOnMic && _consecutiveMicFailures < 5 && _isAppForeground && !_micPausedByUser) {
+        _scheduleAlwaysOnRestart(delayMs: 1600);
+      }
+    } else {
+      _consecutiveMicFailures = 0;
+    }
   }
 
   Future<void> refreshAwareness() async {
@@ -151,35 +252,23 @@ class AssistantController extends ChangeNotifier {
   }
 
   Future<void> toggleListening() async {
-    if (isListening) {
-      await _voice.stopListening();
-      if (liveTranscript.trim().isNotEmpty) {
-        final text = liveTranscript.trim();
-        liveTranscript = '';
-        await sendMessage(text);
+    if (isListening || (settings.alwaysOnMic && !_micPausedByUser)) {
+      _micPausedByUser = true;
+      _restartMicTimer?.cancel();
+      final pending = liveTranscript.trim();
+      liveTranscript = '';
+      await _voice.stopListening(unmuteBeep: !settings.alwaysOnMic);
+      if (pending.isNotEmpty) {
+        await sendMessage(pending);
       }
+      notifyListeners();
       return;
     }
 
-    await _voice.stopSpeaking();
-    liveTranscript = '';
-    final ok = await _voice.startListening(
-      locale: settings.voiceLocale,
-      onResult: (words, isFinal) async {
-        liveTranscript = words;
-        notifyListeners();
-        if (isFinal && words.trim().isNotEmpty) {
-          final finalText = words.trim();
-          liveTranscript = '';
-          await _voice.stopListening();
-          await sendMessage(finalText);
-        }
-      },
-    );
-    if (!ok) {
-      statusBanner = 'মাইক্রোফোন পারমিশন বা স্পিচ রিকগনিশন পাওয়া যায়নি।';
-      notifyListeners();
-    }
+    _micPausedByUser = false;
+    _consecutiveMicFailures = 0;
+    await _startSilentListening(fromAutoLoop: false);
+    notifyListeners();
   }
 
   Future<void> stopSpeaking() => _voice.stopSpeaking();
@@ -315,6 +404,8 @@ class AssistantController extends ChangeNotifier {
 
     if (settings.autoSpeak) {
       await _speakWithCurrentVoice(result.reply, result.mood);
+    } else if (settings.alwaysOnMic && _isAppForeground && !_micPausedByUser) {
+      _scheduleAlwaysOnRestart(delayMs: 500);
     }
   }
 
@@ -574,6 +665,8 @@ class AssistantController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _restartMicTimer?.cancel();
     _voice.dispose();
     super.dispose();
   }

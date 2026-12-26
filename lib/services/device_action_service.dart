@@ -44,6 +44,12 @@ class DeviceActionExecutionResult {
 class DeviceActionService {
   static const MethodChannel _channel = MethodChannel('com.sathiai.sathi_ai/device');
 
+  static Future<void> setBeepMuted(bool mute) async {
+    try {
+      await _channel.invokeMethod<bool>('setBeepMuted', {'mute': mute});
+    } catch (_) {}
+  }
+
   /// Fast deterministic fallback parser so common Bengali/English phone commands
   /// always execute immediately even if Gemini forgets to emit structured `action`.
   DeviceActionDraft? detectLocalCommand(String message) {

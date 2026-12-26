@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.MediaStore
@@ -15,6 +16,12 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.sathiai.sathi_ai/device"
+    private var beepMuted = false
+    private val savedVolumes = mutableMapOf<Int, Int>()
+    private val beepStreams = intArrayOf(
+        AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_SYSTEM,
+    )
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -73,9 +80,65 @@ class MainActivity : FlutterActivity() {
                         val query = (call.argument<String>("query") ?: "").trim()
                         result.success(openAppByNameOrPackage(query))
                     }
+                    "setBeepMuted" -> {
+                        val mute = call.argument<Boolean>("mute") ?: false
+                        result.success(applyBeepMute(mute))
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Never leave the user's notification/system streams muted when leaving the app
+        if (beepMuted) {
+            applyBeepMute(false)
+        }
+    }
+
+    override fun onDestroy() {
+        if (beepMuted) {
+            applyBeepMute(false)
+        }
+        super.onDestroy()
+    }
+
+    private fun applyBeepMute(mute: Boolean): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (mute && !beepMuted) {
+                savedVolumes.clear()
+                for (stream in beepStreams) {
+                    try {
+                        savedVolumes[stream] = am.getStreamVolume(stream)
+                        am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+                    } catch (_: SecurityException) {
+                        // DND restricted on some devices; ignore cleanly
+                    } catch (_: Exception) {
+                        try {
+                            am.setStreamVolume(stream, 0, 0)
+                        } catch (_: Exception) {}
+                    }
+                }
+                beepMuted = true
+            } else if (!mute && beepMuted) {
+                for (stream in beepStreams) {
+                    try {
+                        am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0)
+                        val prev = savedVolumes[stream]
+                        if (prev != null && prev > 0) {
+                            am.setStreamVolume(stream, prev, 0)
+                        }
+                    } catch (_: Exception) {}
+                }
+                savedVolumes.clear()
+                beepMuted = false
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun launchIntent(intent: Intent): Boolean {

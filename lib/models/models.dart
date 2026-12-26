@@ -434,6 +434,7 @@ class AppSettings {
     this.userName = 'বন্ধু',
     this.geminiModel = 'gemini-3.5-flash-lite',
     this.autoSpeak = true,
+    this.alwaysOnMic = true,
     this.useGeminiNeuralVoice = true,
     this.ttsModel = 'gemini-3.8-flash-lite-tts',
     this.geminiVoiceOverride = '',
@@ -447,6 +448,7 @@ class AppSettings {
   final String userName;
   final String geminiModel;
   final bool autoSpeak;
+  final bool alwaysOnMic;
   final bool useGeminiNeuralVoice;
   final String ttsModel;
   final String geminiVoiceOverride;
@@ -463,6 +465,7 @@ class AppSettings {
     String? userName,
     String? geminiModel,
     bool? autoSpeak,
+    bool? alwaysOnMic,
     bool? useGeminiNeuralVoice,
     String? ttsModel,
     String? geminiVoiceOverride,
@@ -476,6 +479,7 @@ class AppSettings {
       userName: userName ?? this.userName,
       geminiModel: geminiModel ?? this.geminiModel,
       autoSpeak: autoSpeak ?? this.autoSpeak,
+      alwaysOnMic: alwaysOnMic ?? this.alwaysOnMic,
       useGeminiNeuralVoice: useGeminiNeuralVoice ?? this.useGeminiNeuralVoice,
       ttsModel: ttsModel ?? this.ttsModel,
       geminiVoiceOverride: geminiVoiceOverride ?? this.geminiVoiceOverride,
@@ -491,6 +495,7 @@ class AppSettings {
         'userName': userName,
         'geminiModel': geminiModel,
         'autoSpeak': autoSpeak,
+        'alwaysOnMic': alwaysOnMic,
         'useGeminiNeuralVoice': useGeminiNeuralVoice,
         'ttsModel': ttsModel,
         'geminiVoiceOverride': geminiVoiceOverride,
@@ -505,6 +510,7 @@ class AppSettings {
         userName: json['userName'] as String? ?? 'বন্ধু',
         geminiModel: json['geminiModel'] as String? ?? 'gemini-3.5-flash-lite',
         autoSpeak: json['autoSpeak'] as bool? ?? true,
+        alwaysOnMic: json['alwaysOnMic'] as bool? ?? true,
         useGeminiNeuralVoice: json['useGeminiNeuralVoice'] as bool? ?? true,
         ttsModel: json['ttsModel'] as String? ?? 'gemini-3.8-flash-lite-tts',
         geminiVoiceOverride: json['geminiVoiceOverride'] as String? ?? '',

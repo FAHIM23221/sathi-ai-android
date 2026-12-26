@@ -1,12 +1,19 @@
 # Sathi AI (সাথী AI) — Android Companion App
 
+<p align="center">
+  <img src="assets/sathi_ai_logo.png" alt="Sathi AI Logo" width="128" />
+</p>
+
 `@Stonic_AI`-এর আদলে তৈরি একটি **Flutter Android AI অ্যাসিস্ট্যান্ট** (ডিফল্ট বাংলা + ইংরেজি মিক্স, Gemini API এবং লোকাল-ফার্স্ট + অপশনাল Supabase ক্লাউড সিঙ্ক)।
 
-## সরাসরি APK ডাউনলোড (`v1.2.0` — Real Phone Control + Neural AI Voice)
-- **[Sathi-AI-v1.2.0-arm64-v8a.apk (18.7 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.2.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
-- **[Sathi-AI-v1.2.0-armeabi-v7a.apk (16.4 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.2.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
+## সরাসরি APK ডাউনলোড (`v1.3.0` — Custom Logo + Beep-Free Always-On Mic)
+- **[Sathi-AI-v1.3.0-arm64-v8a.apk (19.1 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.3.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
+- **[Sathi-AI-v1.3.0-armeabi-v7a.apk (16.9 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.3.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
 
 ## মূল ফিচারসমূহ
+- **কাস্টম অ্যাপ লোগো (`v1.3.0`):** সাথীর গ্লোয়িং অর্ভের সাথে মিলিয়ে Adaptive Icon (`mdpi`–`xxxhdpi` + round icon)।
+- **বীপ ছাড়া অলওয়েজ-অন মাইক্রোফোন (`v1.3.0`):** অ্যাপ খোলা থাকলে `SpeechRecognizer`-এর বীপ সাউন্ড মিউট রেখে চুপচাপ লাইভ (`LIVE`) শুনতে থাকে, সাথী কথা বলার সময় থামে এবং বলা শেষ হলে আবার চালু হয়। ব্যাকগ্রাউন্ডে গেলে সিস্টেম সাউন্ড আগের মতো ফিরিয়ে দেয়।
+- **Gemini অটো-ফলব্যাক (`v1.3.0`):** `503`/`429` "high demand" স্পাইক হলে নিজেই বিকল্প Flash/TTS মডেলে রাইট্রাই করে।
 - **সরাসরি ফোন কন্ট্রোল (`v1.2.0`):** চ্যাট বা ভয়েস থেকেই ক্যামেরা খোলা (`open camera` / `ক্যামেরা খোলো`), গ্যালারি, টর্চ/ফ্ল্যাশলাইট অন-অফ, অ্যালার্ম/টাইমার, Wi-Fi/Settings, কল ডায়াল এবং YouTube, WhatsApp, Facebook, Chrome, bKash, Nagad-সহ যেকোনো ইনস্টল করা অ্যাপ চালু করার সুবিধা।
 - **Stonic-স্টাইল ন্যাচারাল AI ভয়েস (`v1.1.0`):** **Gemini 3.8 Neural TTS** (`gemini-3.8-flash-lite-tts` / `gemini-3.8-flash-tts`) — মুড ও গভীর রাত অনুযায়ী ইমোশনাল মানুষের মতো ভয়েস (`Aoede`, `Sulafat`, `Leda`, `Kore`, `Zephyr`, `Charon`, `Puck`, `Fenrir`, `Orus`)। একই Gemini API Key দিয়েই চলে; অফলাইন বা Key না থাকলে সিস্টেম TTS ফলব্যাক।
 - **অ্যানিমেটেড Sathi Orb (`VOICE`):** মুড, ভয়েস ইনপুট ও স্পিকিং সাউন্ড লেভেল অনুযায়ী গ্লোয়িং অ্যানিমেশন।

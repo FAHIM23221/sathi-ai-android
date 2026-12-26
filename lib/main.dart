@@ -23,17 +23,25 @@ class SathiAiApp extends StatefulWidget {
   State<SathiAiApp> createState() => _SathiAiAppState();
 }
 
-class _SathiAiAppState extends State<SathiAiApp> {
+class _SathiAiAppState extends State<SathiAiApp> with WidgetsBindingObserver {
   final AssistantController _controller = AssistantController();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller.init();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final isForeground = state == AppLifecycleState.resumed;
+    _controller.setAppForeground(isForeground);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }

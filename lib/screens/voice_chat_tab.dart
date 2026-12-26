@@ -94,10 +94,12 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${c.mood.labelBn} • ${c.hasGeminiKey && c.settings.useGeminiNeuralVoice ? "AI Voice (${c.activeVoiceName})" : (c.hasGeminiKey ? "Gemini Live" : "Demo • System TTS")}',
+                      '${c.mood.labelBn} • ${c.hasGeminiKey && c.settings.useGeminiNeuralVoice ? "AI Voice (${c.activeVoiceName})" : (c.hasGeminiKey ? "Gemini Live" : "Demo • System TTS")}${c.isAlwaysOnLiveActive ? " • LIVE" : ""}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.white.withValues(alpha: 0.62),
+                        color: c.isAlwaysOnLiveActive
+                            ? const Color(0xFF34D399)
+                            : Colors.white.withValues(alpha: 0.62),
                       ),
                     ),
                   ],
