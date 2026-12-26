@@ -49,7 +49,9 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
     final c = widget.controller;
     final accent = c.activeCharacter.accentColor;
     final moodColor = c.mood.colorForAccent(accent);
-    final isOrbActive = c.isListening || c.isSpeaking || c.isThinking;
+    final isOrbActive = c.isSpeaking ||
+        c.isThinking ||
+        (c.isListening && (c.liveTranscript.isNotEmpty || c.soundLevel > 0.24));
 
     return Column(
       children: [
@@ -307,7 +309,7 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                 ),
               ),
               const SizedBox(width: 6),
-              // Mic button
+              // Mic button — steady state in Always-On LIVE mode (no flickering!)
               GestureDetector(
                 onTap: c.toggleListening,
                 child: AnimatedContainer(
@@ -316,15 +318,25 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                   height: 44,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: c.isListening ? const Color(0xFFEF4444) : accent.withValues(alpha: 0.18),
+                    color: c.isAlwaysOnLiveActive
+                        ? const Color(0xFF10B981).withValues(alpha: 0.22)
+                        : (c.isListening
+                            ? const Color(0xFFEF4444)
+                            : Colors.white.withValues(alpha: 0.08)),
                     border: Border.all(
-                      color: c.isListening ? const Color(0xFFFCA5A5) : accent,
-                      width: 1.4,
+                      color: c.isAlwaysOnLiveActive
+                          ? const Color(0xFF34D399)
+                          : (c.isListening ? const Color(0xFFFCA5A5) : Colors.white30),
+                      width: 1.5,
                     ),
                   ),
                   child: Icon(
-                    c.isListening ? Icons.stop_rounded : Icons.mic_rounded,
-                    color: Colors.white,
+                    c.isAlwaysOnLiveActive
+                        ? Icons.mic_rounded
+                        : (c.isListening ? Icons.stop_rounded : Icons.mic_off_rounded),
+                    color: c.isAlwaysOnLiveActive
+                        ? const Color(0xFF34D399)
+                        : Colors.white70,
                     size: 22,
                   ),
                 ),

@@ -20,21 +20,24 @@ class AssistantController extends ChangeNotifier {
         mood = AssistantMood.speaking;
         soundLevel = 0.65;
       } else {
-        if (!isListening && !isThinking) {
+        if (!isThinking) {
           mood = _baseMood;
           soundLevel = 0.0;
         }
-        if (settings.alwaysOnMic && _isAppForeground && !_micPausedByUser && !isThinking) {
-          _scheduleAlwaysOnRestart(delayMs: 420);
+        if (settings.alwaysOnMic &&
+            _isAppForeground &&
+            !_micPausedByUser &&
+            !isThinking &&
+            !_voice.isSpeechLocked) {
+          // Give Bluetooth earbuds/audio focus 800ms to cleanly settle back
+          _scheduleAlwaysOnRestart(delayMs: 850);
         }
       }
       notifyListeners();
     };
     _voice.onListeningChanged = (listening) {
       isListening = listening;
-      if (listening) {
-        mood = AssistantMood.listening;
-      } else if (!isSpeaking && !isThinking) {
+      if (!listening && !isSpeaking && !isThinking) {
         mood = _baseMood;
         soundLevel = 0.0;
       }
@@ -42,6 +45,9 @@ class AssistantController extends ChangeNotifier {
     };
     _voice.onSoundLevel = (lvl) {
       soundLevel = lvl;
+      if (isListening && !isSpeaking && !isThinking && (liveTranscript.isNotEmpty || lvl > 0.25)) {
+        mood = AssistantMood.listening;
+      }
       notifyListeners();
     };
     _voice.onListenEnded = () {
@@ -49,8 +55,9 @@ class AssistantController extends ChangeNotifier {
           _isAppForeground &&
           !_micPausedByUser &&
           !isSpeaking &&
-          !isThinking) {
-        _scheduleAlwaysOnRestart(delayMs: 550);
+          !isThinking &&
+          !_voice.isSpeechLocked) {
+        _scheduleAlwaysOnRestart(delayMs: 1100);
       }
     };
   }
@@ -183,20 +190,25 @@ class AssistantController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _scheduleAlwaysOnRestart({int delayMs = 550}) {
+  void _scheduleAlwaysOnRestart({int delayMs = 1000}) {
     if (_disposed || !settings.alwaysOnMic || !_isAppForeground || _micPausedByUser) return;
-    if (isSpeaking || isThinking) return;
+    if (isSpeaking || isThinking || _voice.isSpeechLocked) return;
     _restartMicTimer?.cancel();
-    final backoff = _consecutiveMicFailures >= 3 ? 1800 : delayMs;
+    final backoff = _consecutiveMicFailures >= 3 ? 2500 : delayMs;
     _restartMicTimer = Timer(Duration(milliseconds: backoff), () {
       if (_disposed || !settings.alwaysOnMic || !_isAppForeground || _micPausedByUser) return;
-      if (isSpeaking || isThinking || _voice.isSpeechActive) return;
+      if (isSpeaking || isThinking || _voice.isSpeechLocked || _voice.isSpeechActive) return;
       _startSilentListening(fromAutoLoop: true);
     });
   }
 
   Future<void> _startSilentListening({bool fromAutoLoop = false}) async {
-    await _voice.stopSpeaking();
+    if (fromAutoLoop && (isSpeaking || isThinking || _voice.isSpeechLocked)) {
+      return;
+    }
+    if (!fromAutoLoop) {
+      await _voice.stopSpeaking();
+    }
     liveTranscript = '';
     final ok = await _voice.startListening(
       locale: settings.voiceLocale,
@@ -303,6 +315,8 @@ class AssistantController extends ChangeNotifier {
     final image = pendingImageBase64;
     if (text.isEmpty && (image == null || image.isEmpty)) return;
 
+    _restartMicTimer?.cancel();
+    await _voice.stopListening(unmuteBeep: false);
     await _voice.stopSpeaking();
     await refreshAwareness();
 

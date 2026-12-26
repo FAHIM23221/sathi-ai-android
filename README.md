@@ -6,11 +6,12 @@
 
 `@Stonic_AI`-এর আদলে তৈরি একটি **Flutter Android AI অ্যাসিস্ট্যান্ট** (ডিফল্ট বাংলা + ইংরেজি মিক্স, Gemini API এবং লোকাল-ফার্স্ট + অপশনাল Supabase ক্লাউড সিঙ্ক)।
 
-## সরাসরি APK ডাউনলোড (`v1.3.0` — Custom Logo + Beep-Free Always-On Mic)
-- **[Sathi-AI-v1.3.0-arm64-v8a.apk (19.1 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.3.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
-- **[Sathi-AI-v1.3.0-armeabi-v7a.apk (16.9 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.3.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
+## সরাসরি APK ডাউনলোড (`v1.4.0` — HD Voice + Flicker-Free Live Mic)
+- **[Sathi-AI-v1.4.0-arm64-v8a.apk (19.1 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.4.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
+- **[Sathi-AI-v1.4.0-armeabi-v7a.apk (16.9 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.4.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
 
 ## মূল ফিচারসমূহ
+- **HD ভয়েস ফিক্স ও স্থির `LIVE` মাইক (`v1.4.0`):** `AudioPlayer`-এ HD A2DP মিডিয়া অডিও রাউটিং + স্পিচ লক যাতে Bluetooth/স্পিকারে ভয়েস কখনো বিকৃত বা কল-মোডে না নামে, এবং ফ্লিকারিং ছাড়া স্থির সবুজ `LIVE` মাইক বাটন।
 - **কাস্টম অ্যাপ লোগো (`v1.3.0`):** সাথীর গ্লোয়িং অর্ভের সাথে মিলিয়ে Adaptive Icon (`mdpi`–`xxxhdpi` + round icon)।
 - **বীপ ছাড়া অলওয়েজ-অন মাইক্রোফোন (`v1.3.0`):** অ্যাপ খোলা থাকলে `SpeechRecognizer`-এর বীপ সাউন্ড মিউট রেখে চুপচাপ লাইভ (`LIVE`) শুনতে থাকে, সাথী কথা বলার সময় থামে এবং বলা শেষ হলে আবার চালু হয়। ব্যাকগ্রাউন্ডে গেলে সিস্টেম সাউন্ড আগের মতো ফিরিয়ে দেয়।
 - **Gemini অটো-ফলব্যাক (`v1.3.0`):** `503`/`429` "high demand" স্পাইক হলে নিজেই বিকল্প Flash/TTS মডেলে রাইট্রাই করে।
