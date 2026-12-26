@@ -144,7 +144,7 @@ class AssistantController extends ChangeNotifier {
         : (awareness.isLateNight ? AssistantMood.caring : AssistantMood.happy);
     _appendAssistantMessage(text, checkMood, skillTag: 'Awareness');
     if (settings.autoSpeak) {
-      await _voice.speak(text, character: activeCharacter, locale: settings.voiceLocale);
+      await _speakWithCurrentVoice(text, checkMood);
     }
   }
 
@@ -296,11 +296,7 @@ class AssistantController extends ChangeNotifier {
     _appendAssistantMessage(result.reply, result.mood, skillTag: skillTag);
 
     if (settings.autoSpeak) {
-      await _voice.speak(
-        result.reply,
-        character: activeCharacter,
-        locale: settings.voiceLocale,
-      );
+      await _speakWithCurrentVoice(result.reply, result.mood);
     }
   }
 
@@ -395,6 +391,51 @@ class AssistantController extends ChangeNotifier {
     notifyListeners();
   }
 
+  String get activeVoiceName => settings.geminiVoiceOverride.trim().isNotEmpty
+      ? settings.geminiVoiceOverride.trim()
+      : activeCharacter.geminiVoiceName;
+
+  Future<void> _speakWithCurrentVoice(String text, AssistantMood speakMood) async {
+    final res = await _voice.speak(
+      text,
+      character: activeCharacter,
+      locale: settings.voiceLocale,
+      mood: speakMood,
+      apiKey: geminiApiKey,
+      useGeminiNeuralVoice: settings.useGeminiNeuralVoice,
+      ttsModel: settings.ttsModel,
+      voiceOverride: settings.geminiVoiceOverride,
+      isLateNight: awareness.isLateNight,
+    );
+    if (res.noticeBn != null && res.noticeBn!.isNotEmpty) {
+      statusBanner = res.noticeBn;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> previewVoice() async {
+    final sample = activeCharacter.id == 'jarvis'
+        ? 'হ্যালো ${settings.userName}, আমি জারভিস। ভয়েসটা কেমন শোনাচ্ছে, এখন কি ন্যাচারাল লাগছে?'
+        : (activeCharacter.id == 'bondhu'
+            ? 'কি রে দোস্ত ${settings.userName}! বল তো, এই ভয়েসটা কেমন লাগছে?'
+            : 'হুম... ${settings.userName}, শোনো না—এখন আমার ভয়েসটা কেমন লাগছে? আগের মতো রোবোটিক না তো?');
+    final res = await _voice.speak(
+      sample,
+      character: activeCharacter,
+      locale: settings.voiceLocale,
+      mood: AssistantMood.caring,
+      apiKey: geminiApiKey,
+      useGeminiNeuralVoice: settings.useGeminiNeuralVoice,
+      ttsModel: settings.ttsModel,
+      voiceOverride: settings.geminiVoiceOverride,
+      isLateNight: false,
+    );
+    if (res.usedNeural) {
+      return 'Gemini AI ভয়েস ($activeVoiceName) চলছে!';
+    }
+    return res.noticeBn ?? 'সিস্টেম ভয়েস চলছে।';
+  }
+
   // Character operations
   Future<void> selectCharacter(String characterId) async {
     settings = settings.copyWith(selectedCharacterId: characterId);
@@ -404,7 +445,7 @@ class AssistantController extends ChangeNotifier {
     final greeting = activeCharacter.greetingBn;
     _appendAssistantMessage(greeting, AssistantMood.happy, skillTag: activeCharacter.name);
     if (settings.autoSpeak) {
-      await _voice.speak(greeting, character: activeCharacter, locale: settings.voiceLocale);
+      await _speakWithCurrentVoice(greeting, AssistantMood.happy);
     }
   }
 

@@ -263,7 +263,7 @@ $taskLines
 
 LANGUAGE RULES:
 - Default language is natural conversational Bengali (বাংলা লিপিতে), lightly mixed with everyday English words where natural (e.g. "battery", "task", "charger", "remind", "plan").
-- Keep replies concise (1–4 sentences) so they sound awesome when spoken aloud via TTS.
+- Write replies like real spoken human dialogue (e.g. "হুম...", "শোনো না...", natural punctuation and warm pauses, short 1–3 sentences) so Gemini Neural TTS sounds emotional and lifelike—never formal, robotic, or bullet-heavy.
 
 OUTPUT FORMAT (STRICT JSON ONLY):
 Return a single JSON object with these keys:

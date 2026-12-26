@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/models.dart';
 import '../services/assistant_controller.dart';
 import '../services/cloud_sync_service.dart';
 
@@ -212,18 +213,90 @@ class _SettingsTabState extends State<SettingsTab> {
 
         // Voice & Awareness
         _SectionCard(
-          title: 'ভয়েস ও অ্যাওয়্যারনেস',
+          title: 'ন্যাচারাল AI ভয়েস (Stonic স্টাইল)',
           icon: Icons.record_voice_over_rounded,
           accent: accent,
           children: [
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('অটো-ভয়েস উত্তর (TTS)', style: TextStyle(color: Colors.white)),
-              subtitle: const Text('উত্তর এলে নিজেই বাংলায় পড়ে শোনাবে', style: TextStyle(color: Colors.white54, fontSize: 12)),
+              title: const Text('অটো-ভয়েস উত্তর', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('উত্তর এলে নিজেই পড়ে শোনাবে', style: TextStyle(color: Colors.white54, fontSize: 12)),
               value: c.settings.autoSpeak,
               activeThumbColor: accent,
               onChanged: (v) => c.updateSettings(c.settings.copyWith(autoSpeak: v)),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Gemini 3.8 Neural AI Voice', style: TextStyle(color: Colors.white)),
+              subtitle: const Text(
+                'রোবোটিক সিস্টেম TTS বাদ দিয়ে ইমোশনাল মানুষের মতো ভয়েস ব্যবহার করবে (একই Gemini API Key দিয়েই চলে)',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              value: c.settings.useGeminiNeuralVoice,
+              activeThumbColor: accent,
+              onChanged: (v) => c.updateSettings(c.settings.copyWith(useGeminiNeuralVoice: v)),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: c.settings.ttsModel,
+              dropdownColor: const Color(0xFF1A2440),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: _inputDeco('TTS ভয়েস ইঞ্জিন'),
+              items: const [
+                DropdownMenuItem(
+                  value: 'gemini-3.8-flash-lite-tts',
+                  child: Text('Gemini 3.8 Flash-Lite TTS (দ্রুত • রিকমেন্ডেড)'),
+                ),
+                DropdownMenuItem(
+                  value: 'gemini-3.8-flash-tts',
+                  child: Text('Gemini 3.8 Flash TTS (স্টুডিও • সর্বোচ্চ ইমোশন)'),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) c.updateSettings(c.settings.copyWith(ttsModel: v));
+              },
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              initialValue: c.settings.geminiVoiceOverride,
+              isExpanded: true,
+              dropdownColor: const Color(0xFF1A2440),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: _inputDeco('AI ভয়েস বাছাই'),
+              items: [
+                DropdownMenuItem(
+                  value: '',
+                  child: Text('Auto (${c.activeCharacter.geminiVoiceName} — ক্যারেক্টার অনুযায়ী)'),
+                ),
+                ...GeminiVoiceOption.presets.map(
+                  (v) => DropdownMenuItem(
+                    value: v.name,
+                    child: Text(v.labelBn, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) c.updateSettings(c.settings.copyWith(geminiVoiceOverride: v));
+              },
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  await _saveAll();
+                  final msg = await c.previewVoice();
+                  if (!mounted || msg == null) return;
+                  messenger.showSnackBar(
+                    SnackBar(content: Text(msg)),
+                  );
+                },
+                icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                label: Text('ভয়েস টেস্ট করুন (${c.activeVoiceName})'),
+              ),
+            ),
+            const Divider(height: 22, color: Colors.white12),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('প্রো-অ্যাক্টিভ কেয়ার', style: TextStyle(color: Colors.white)),
@@ -237,7 +310,7 @@ class _SettingsTabState extends State<SettingsTab> {
               initialValue: c.settings.voiceLocale,
               dropdownColor: const Color(0xFF1A2440),
               style: const TextStyle(color: Colors.white),
-              decoration: _inputDeco('ভয়েস ভাষা'),
+              decoration: _inputDeco('মাইক ও ফলব্যাক ভাষা'),
               items: const [
                 DropdownMenuItem(value: 'bn_BD', child: Text('বাংলা (বাংলাদেশ) - bn_BD')),
                 DropdownMenuItem(value: 'bn_IN', child: Text('বাংলা (ভারত) - bn_IN')),

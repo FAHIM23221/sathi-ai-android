@@ -94,7 +94,7 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${c.mood.labelBn} • ${c.hasGeminiKey ? "Gemini Live" : "Demo Mode"}',
+                      '${c.mood.labelBn} • ${c.hasGeminiKey && c.settings.useGeminiNeuralVoice ? "AI Voice (${c.activeVoiceName})" : (c.hasGeminiKey ? "Gemini Live" : "Demo • System TTS")}',
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.white.withValues(alpha: 0.62),

@@ -77,6 +77,66 @@ extension AssistantMoodX on AssistantMood {
   }
 }
 
+class GeminiVoiceOption {
+  const GeminiVoiceOption({
+    required this.name,
+    required this.labelBn,
+    required this.isFemale,
+  });
+
+  final String name;
+  final String labelBn;
+  final bool isFemale;
+
+  static const List<GeminiVoiceOption> presets = [
+    GeminiVoiceOption(
+      name: 'Aoede',
+      labelBn: 'Aoede — নরম ও যত্নশীল মেয়ে (Stonic স্টাইল)',
+      isFemale: true,
+    ),
+    GeminiVoiceOption(
+      name: 'Sulafat',
+      labelBn: 'Sulafat — উষ্ণ ও আবেগী মেয়ে',
+      isFemale: true,
+    ),
+    GeminiVoiceOption(
+      name: 'Leda',
+      labelBn: 'Leda — তরুণী ও মিষ্টি মেয়ে',
+      isFemale: true,
+    ),
+    GeminiVoiceOption(
+      name: 'Kore',
+      labelBn: 'Kore — স্পষ্ট ও স্মার্ট মেয়ে',
+      isFemale: true,
+    ),
+    GeminiVoiceOption(
+      name: 'Zephyr',
+      labelBn: 'Zephyr — প্রাণবন্ত ও হালকা মেয়ে',
+      isFemale: true,
+    ),
+    GeminiVoiceOption(
+      name: 'Charon',
+      labelBn: 'Charon — গভীর ও শান্ত ছেলে (Jarvis স্টাইল)',
+      isFemale: false,
+    ),
+    GeminiVoiceOption(
+      name: 'Puck',
+      labelBn: 'Puck — মজার ও ফ্রেন্ডলি ছেলে (Bondhu স্টাইল)',
+      isFemale: false,
+    ),
+    GeminiVoiceOption(
+      name: 'Fenrir',
+      labelBn: 'Fenrir — দৃঢ় ও আত্মবিশ্বাসী ছেলে',
+      isFemale: false,
+    ),
+    GeminiVoiceOption(
+      name: 'Orus',
+      labelBn: 'Orus — স্থির ও নরম ছেলে',
+      isFemale: false,
+    ),
+  ];
+}
+
 class CharacterPersona {
   const CharacterPersona({
     required this.id,
@@ -88,6 +148,9 @@ class CharacterPersona {
     required this.voiceRate,
     required this.systemStyle,
     required this.greetingBn,
+    this.geminiVoiceName = 'Aoede',
+    this.geminiVoiceStyle =
+        'Warm, soft, emotionally expressive young woman speaking naturally like a close caring companion, with natural human pacing and subtle warmth',
     this.isCustom = false,
   });
 
@@ -100,6 +163,8 @@ class CharacterPersona {
   final double voiceRate;
   final String systemStyle;
   final String greetingBn;
+  final String geminiVoiceName;
+  final String geminiVoiceStyle;
   final bool isCustom;
 
   Color get accentColor => Color(accentHex);
@@ -114,6 +179,8 @@ class CharacterPersona {
         'voiceRate': voiceRate,
         'systemStyle': systemStyle,
         'greetingBn': greetingBn,
+        'geminiVoiceName': geminiVoiceName,
+        'geminiVoiceStyle': geminiVoiceStyle,
         'isCustom': isCustom,
       };
 
@@ -128,6 +195,9 @@ class CharacterPersona {
       voiceRate: (json['voiceRate'] as num?)?.toDouble() ?? 0.48,
       systemStyle: json['systemStyle'] as String? ?? '',
       greetingBn: json['greetingBn'] as String? ?? 'হাই! আমি আছি, বলো কী চলছে?',
+      geminiVoiceName: json['geminiVoiceName'] as String? ?? 'Aoede',
+      geminiVoiceStyle: json['geminiVoiceStyle'] as String? ??
+          'Warm, soft, emotionally expressive companion speaking naturally with human pacing',
       isCustom: json['isCustom'] as bool? ?? false,
     );
   }
@@ -141,6 +211,9 @@ class CharacterPersona {
       accentHex: 0xFF22D3EE,
       voicePitch: 1.12,
       voiceRate: 0.48,
+      geminiVoiceName: 'Aoede',
+      geminiVoiceStyle:
+          'Soft, warm, caring young woman speaking naturally in everyday Bengali mixed with light English, like a real emotional AI companion sitting right beside you. Gentle intimacy, natural pauses, never robotic or newsreader-like',
       systemStyle:
           'You are Sathi (সাথী), an emotionally intelligent, warm, observant AI companion living inside the user\'s Android phone. '
           'You genuinely care about their sleep, battery, stress, family, and daily mood. '
@@ -157,6 +230,9 @@ class CharacterPersona {
       accentHex: 0xFF8B5CF6,
       voicePitch: 0.88,
       voiceRate: 0.52,
+      geminiVoiceName: 'Charon',
+      geminiVoiceStyle:
+          'Calm, smooth, intelligent male assistant voice like Jarvis. Confident, articulate, natural human cadence, slightly warm yet crisp',
       systemStyle:
           'You are Jarvis (জারভিস), a sharp, loyal, futuristic personal assistant inspired by sci-fi AI. '
           'Respond concisely in crisp Bengali mixed with English technical terms. '
@@ -172,6 +248,9 @@ class CharacterPersona {
       accentHex: 0xFF34D399,
       voicePitch: 1.0,
       voiceRate: 0.50,
+      geminiVoiceName: 'Puck',
+      geminiVoiceStyle:
+          'Playful, relaxed, upbeat young Bangladeshi male best friend speaking casually with real warmth, smiles, and natural rhythm',
       systemStyle:
           'You are Bondhu (বন্ধু), the user\'s funny, chill, loyal Bangladeshi best friend. '
           'Talk casually in friendly Bengali + English mix. Crack light jokes, hype them up when they feel down, '
@@ -355,6 +434,9 @@ class AppSettings {
     this.userName = 'বন্ধু',
     this.geminiModel = 'gemini-3.5-flash-lite',
     this.autoSpeak = true,
+    this.useGeminiNeuralVoice = true,
+    this.ttsModel = 'gemini-3.8-flash-lite-tts',
+    this.geminiVoiceOverride = '',
     this.voiceLocale = 'bn_BD',
     this.proactiveAwareness = true,
     this.selectedCharacterId = 'sathi',
@@ -365,6 +447,9 @@ class AppSettings {
   final String userName;
   final String geminiModel;
   final bool autoSpeak;
+  final bool useGeminiNeuralVoice;
+  final String ttsModel;
+  final String geminiVoiceOverride;
   final String voiceLocale;
   final bool proactiveAwareness;
   final String selectedCharacterId;
@@ -378,6 +463,9 @@ class AppSettings {
     String? userName,
     String? geminiModel,
     bool? autoSpeak,
+    bool? useGeminiNeuralVoice,
+    String? ttsModel,
+    String? geminiVoiceOverride,
     String? voiceLocale,
     bool? proactiveAwareness,
     String? selectedCharacterId,
@@ -388,6 +476,9 @@ class AppSettings {
       userName: userName ?? this.userName,
       geminiModel: geminiModel ?? this.geminiModel,
       autoSpeak: autoSpeak ?? this.autoSpeak,
+      useGeminiNeuralVoice: useGeminiNeuralVoice ?? this.useGeminiNeuralVoice,
+      ttsModel: ttsModel ?? this.ttsModel,
+      geminiVoiceOverride: geminiVoiceOverride ?? this.geminiVoiceOverride,
       voiceLocale: voiceLocale ?? this.voiceLocale,
       proactiveAwareness: proactiveAwareness ?? this.proactiveAwareness,
       selectedCharacterId: selectedCharacterId ?? this.selectedCharacterId,
@@ -400,6 +491,9 @@ class AppSettings {
         'userName': userName,
         'geminiModel': geminiModel,
         'autoSpeak': autoSpeak,
+        'useGeminiNeuralVoice': useGeminiNeuralVoice,
+        'ttsModel': ttsModel,
+        'geminiVoiceOverride': geminiVoiceOverride,
         'voiceLocale': voiceLocale,
         'proactiveAwareness': proactiveAwareness,
         'selectedCharacterId': selectedCharacterId,
@@ -411,6 +505,9 @@ class AppSettings {
         userName: json['userName'] as String? ?? 'বন্ধু',
         geminiModel: json['geminiModel'] as String? ?? 'gemini-3.5-flash-lite',
         autoSpeak: json['autoSpeak'] as bool? ?? true,
+        useGeminiNeuralVoice: json['useGeminiNeuralVoice'] as bool? ?? true,
+        ttsModel: json['ttsModel'] as String? ?? 'gemini-3.8-flash-lite-tts',
+        geminiVoiceOverride: json['geminiVoiceOverride'] as String? ?? '',
         voiceLocale: json['voiceLocale'] as String? ?? 'bn_BD',
         proactiveAwareness: json['proactiveAwareness'] as bool? ?? true,
         selectedCharacterId: json['selectedCharacterId'] as String? ?? 'sathi',

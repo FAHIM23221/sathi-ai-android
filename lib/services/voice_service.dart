@@ -1,14 +1,30 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../models/models.dart';
+
+class VoiceSpeakResult {
+  const VoiceSpeakResult({required this.usedNeural, this.noticeBn});
+  final bool usedNeural;
+  final String? noticeBn;
+}
 
 class VoiceService {
   final SpeechToText _stt = SpeechToText();
   final FlutterTts _tts = FlutterTts();
+  final AudioPlayer _player = AudioPlayer();
 
   bool _sttInitialized = false;
   bool _ttsInitialized = false;
+  Timer? _pulseTimer;
+  double _pulsePhase = 0.0;
 
   ValueChanged<bool>? onSpeakingChanged;
   ValueChanged<bool>? onListeningChanged;
@@ -19,27 +35,279 @@ class VoiceService {
     _ttsInitialized = true;
     try {
       await _tts.awaitSpeakCompletion(true);
-      _tts.setStartHandler(() => onSpeakingChanged?.call(true));
-      _tts.setCompletionHandler(() => onSpeakingChanged?.call(false));
-      _tts.setCancelHandler(() => onSpeakingChanged?.call(false));
-      _tts.setErrorHandler((_) => onSpeakingChanged?.call(false));
+      _tts.setStartHandler(() => _emitSpeaking(true));
+      _tts.setCompletionHandler(() => _emitSpeaking(false));
+      _tts.setCancelHandler(() => _emitSpeaking(false));
+      _tts.setErrorHandler((_) => _emitSpeaking(false));
     } catch (_) {
       // Safe no-op on unsupported test environments
     }
+
+    try {
+      _player.onPlayerStateChanged.listen((state) {
+        if (state == PlayerState.playing) {
+          _emitSpeaking(true);
+        } else if (state == PlayerState.completed ||
+            state == PlayerState.stopped ||
+            state == PlayerState.paused) {
+          _emitSpeaking(false);
+        }
+      });
+    } catch (_) {}
   }
 
-  Future<void> speak(
+  void _emitSpeaking(bool speaking) {
+    onSpeakingChanged?.call(speaking);
+    if (speaking) {
+      _pulseTimer?.cancel();
+      _pulseTimer = Timer.periodic(const Duration(milliseconds: 90), (_) {
+        _pulsePhase += 0.45;
+        final lvl = 0.35 + 0.5 * ((math.sin(_pulsePhase) + 1) / 2);
+        onSoundLevel?.call(lvl);
+      });
+    } else {
+      _pulseTimer?.cancel();
+      _pulseTimer = null;
+      onSoundLevel?.call(0.0);
+    }
+  }
+
+  Future<VoiceSpeakResult> speak(
     String text, {
     required CharacterPersona character,
     required String locale,
+    required AssistantMood mood,
+    required String apiKey,
+    required bool useGeminiNeuralVoice,
+    required String ttsModel,
+    required String voiceOverride,
+    bool isLateNight = false,
   }) async {
     await initTts();
+    await stopSpeaking();
+
     final cleaned = text
         .replaceAll(RegExp(r'[*_`#]'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    if (cleaned.isEmpty) return;
+    if (cleaned.isEmpty) {
+      return const VoiceSpeakResult(usedNeural: false);
+    }
 
+    final cleanKey = apiKey.trim();
+    if (useGeminiNeuralVoice && cleanKey.isNotEmpty) {
+      final voiceName = voiceOverride.trim().isNotEmpty
+          ? voiceOverride.trim()
+          : character.geminiVoiceName;
+      final style = _buildEmotionStyle(character, mood, isLateNight: isLateNight);
+      final neuralError = await _playGeminiNeuralAudio(
+        text: cleaned,
+        apiKey: cleanKey,
+        ttsModel: ttsModel.trim().isEmpty ? 'gemini-3.8-flash-lite-tts' : ttsModel.trim(),
+        voiceName: voiceName,
+        style: style,
+      );
+      if (neuralError == null) {
+        return const VoiceSpeakResult(usedNeural: true);
+      }
+      await _speakFallbackSystemTts(cleaned, character: character, locale: locale);
+      return VoiceSpeakResult(
+        usedNeural: false,
+        noticeBn: 'AI ভয়েস ব্যর্থ ($neuralError)—সিস্টেম ভয়েস চলছে।',
+      );
+    }
+
+    await _speakFallbackSystemTts(cleaned, character: character, locale: locale);
+    return VoiceSpeakResult(
+      usedNeural: false,
+      noticeBn: (useGeminiNeuralVoice && cleanKey.isEmpty)
+          ? 'Stonic-এর মতো ন্যাচারাল ভয়েস পেতে SETTING-এ Gemini API Key দিন।'
+          : null,
+    );
+  }
+
+  String _buildEmotionStyle(
+    CharacterPersona character,
+    AssistantMood mood, {
+    required bool isLateNight,
+  }) {
+    final moodTone = switch (mood) {
+      AssistantMood.happy => 'Speak with gentle happiness, smiling warmth, and lively natural rhythm.',
+      AssistantMood.caring => 'Speak softly, tenderly, and empathetically with caring emotional warmth.',
+      AssistantMood.worried => 'Speak with genuine concern, slightly urgent yet caring tone.',
+      AssistantMood.curious => 'Speak with light curiosity and playful conversational intrigue.',
+      _ => 'Speak calmly, smoothly, and naturally like a close real person.',
+    };
+    final nightTone = isLateNight
+        ? ' It is late at night, so keep the voice slightly softer, quieter, and cozy.'
+        : '';
+    return '${character.geminiVoiceStyle}. $moodTone$nightTone';
+  }
+
+  /// Synthesizes natural expressive audio via Gemini 3.8 TTS and plays it.
+  /// Returns `null` on success, or a short error message on failure.
+  Future<String?> _playGeminiNeuralAudio({
+    required String text,
+    required String apiKey,
+    required String ttsModel,
+    required String voiceName,
+    required String style,
+  }) async {
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$ttsModel:generateContent?key=$apiKey',
+    );
+
+    final body = {
+      'contents': [
+        {
+          'role': 'user',
+          'parts': [
+            {
+              'text': text,
+              'speechMetadata': {
+                'style': style,
+              },
+            },
+          ],
+        },
+      ],
+      'generationConfig': {
+        'responseModalities': ['AUDIO'],
+        'speechConfig': {
+          'voiceConfig': {
+            'prebuiltVoiceConfig': {
+              'voiceName': voiceName,
+            },
+          },
+        },
+      },
+    };
+
+    try {
+      final resp = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (resp.statusCode != 200) {
+        String err = 'HTTP ${resp.statusCode}';
+        try {
+          final parsed = jsonDecode(resp.body) as Map<String, dynamic>;
+          err = (parsed['error']?['message'] as String?) ?? err;
+        } catch (_) {}
+        return err.length > 70 ? err.substring(0, 70) : err;
+      }
+
+      final json = jsonDecode(resp.body) as Map<String, dynamic>;
+      final candidates = json['candidates'] as List<dynamic>? ?? [];
+      if (candidates.isEmpty) return 'অডিও পাওয়া যায়নি';
+
+      final parts = (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
+      Map<String, dynamic>? inlineData;
+      for (final p in parts) {
+        if (p is Map<String, dynamic> && p['inlineData'] is Map<String, dynamic>) {
+          inlineData = p['inlineData'] as Map<String, dynamic>;
+          break;
+        }
+      }
+      if (inlineData == null) return 'অডিও ডাটা খালি';
+
+      final b64 = inlineData['data'] as String? ?? '';
+      if (b64.isEmpty) return 'অডিও ডাটা খালি';
+      final mime = (inlineData['mimeType'] as String? ?? '').toLowerCase();
+      final rawBytes = base64Decode(b64);
+
+      // Avoid double-WAV header: Gemini 3.8 unary returns complete RIFF WAV by default,
+      // while older/PCM endpoints return headerless 16-bit LE mono 24 kHz PCM.
+      final wavBytes = _ensureWavBytes(rawBytes, mime);
+
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/sathi_tts_latest.wav');
+      await file.writeAsBytes(wavBytes, flush: true);
+
+      await _player.play(DeviceFileSource(file.path));
+      return null;
+    } catch (e) {
+      return 'নেটওয়ার্ক ত্রুটি';
+    }
+  }
+
+  /// Wraps raw PCM bytes in a 44-byte RIFF WAV header ONLY if no RIFF header is present.
+  static Uint8List ensureWavBytesForTest(Uint8List bytes, String mimeType) =>
+      _ensureWavBytes(bytes, mimeType);
+
+  static Uint8List _ensureWavBytes(Uint8List bytes, String mimeType) {
+    final hasRiffHeader = bytes.length >= 12 &&
+        bytes[0] == 0x52 && // R
+        bytes[1] == 0x49 && // I
+        bytes[2] == 0x46 && // F
+        bytes[3] == 0x46 && // F
+        bytes[8] == 0x57 && // W
+        bytes[9] == 0x41 && // A
+        bytes[10] == 0x56 && // V
+        bytes[11] == 0x45; // E
+
+    if (hasRiffHeader || mimeType.contains('wav')) {
+      return bytes;
+    }
+
+    int sampleRate = 24000;
+    final rateMatch = RegExp(r'rate=(\d+)').firstMatch(mimeType);
+    if (rateMatch != null) {
+      sampleRate = int.tryParse(rateMatch.group(1) ?? '') ?? 24000;
+    }
+
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    final byteRate = sampleRate * numChannels * (bitsPerSample ~/ 8);
+    const blockAlign = numChannels * (bitsPerSample ~/ 8);
+    final dataLen = bytes.length;
+
+    final header = ByteData(44);
+    // ChunkID "RIFF"
+    header.setUint8(0, 0x52);
+    header.setUint8(1, 0x49);
+    header.setUint8(2, 0x46);
+    header.setUint8(3, 0x46);
+    header.setUint32(4, 36 + dataLen, Endian.little);
+    // Format "WAVE"
+    header.setUint8(8, 0x57);
+    header.setUint8(9, 0x41);
+    header.setUint8(10, 0x56);
+    header.setUint8(11, 0x45);
+    // Subchunk1ID "fmt "
+    header.setUint8(12, 0x66);
+    header.setUint8(13, 0x6D);
+    header.setUint8(14, 0x74);
+    header.setUint8(15, 0x20);
+    header.setUint32(16, 16, Endian.little); // PCM
+    header.setUint16(20, 1, Endian.little); // AudioFormat = 1 (PCM)
+    header.setUint16(22, numChannels, Endian.little);
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, byteRate, Endian.little);
+    header.setUint16(32, blockAlign, Endian.little);
+    header.setUint16(34, bitsPerSample, Endian.little);
+    // Subchunk2ID "data"
+    header.setUint8(36, 0x64);
+    header.setUint8(37, 0x61);
+    header.setUint8(38, 0x74);
+    header.setUint8(39, 0x61);
+    header.setUint32(40, dataLen, Endian.little);
+
+    final out = Uint8List(44 + dataLen);
+    out.setRange(0, 44, header.buffer.asUint8List());
+    out.setRange(44, 44 + dataLen, bytes);
+    return out;
+  }
+
+  Future<void> _speakFallbackSystemTts(
+    String cleaned, {
+    required CharacterPersona character,
+    required String locale,
+  }) async {
     final ttsLang = _resolveTtsLanguage(cleaned, locale);
     try {
       await _tts.stop();
@@ -48,7 +316,7 @@ class VoiceService {
       await _tts.setSpeechRate(character.voiceRate.clamp(0.25, 0.9));
       await _tts.speak(cleaned);
     } catch (_) {
-      onSpeakingChanged?.call(false);
+      _emitSpeaking(false);
     }
   }
 
@@ -65,9 +333,12 @@ class VoiceService {
 
   Future<void> stopSpeaking() async {
     try {
+      await _player.stop();
+    } catch (_) {}
+    try {
       await _tts.stop();
     } catch (_) {}
-    onSpeakingChanged?.call(false);
+    _emitSpeaking(false);
   }
 
   Future<bool> startListening({
@@ -123,6 +394,8 @@ class VoiceService {
   }
 
   void dispose() {
+    _pulseTimer?.cancel();
+    _player.dispose();
     _tts.stop();
     _stt.stop();
   }

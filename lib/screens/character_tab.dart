@@ -16,6 +16,7 @@ class CharacterTab extends StatelessWidget {
     double pitch = 1.05;
     double rate = 0.48;
     int selectedHex = 0xFFF472B6;
+    String selectedVoice = 'Aoede';
     const palette = [0xFF22D3EE, 0xFF8B5CF6, 0xFFF472B6, 0xFF34D399, 0xFFF59E0B, 0xFF60A5FA];
 
     showDialog<void>(
@@ -54,6 +55,23 @@ class CharacterTab extends StatelessWidget {
                   decoration: _fieldDeco('প্রথম সালাম/গ্রিটিং (বাংলায়)'),
                 ),
                 const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedVoice,
+                  isExpanded: true,
+                  dropdownColor: const Color(0xFF1A2440),
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                  decoration: _fieldDeco('AI ভয়েস'),
+                  items: GeminiVoiceOption.presets
+                      .map((v) => DropdownMenuItem(
+                            value: v.name,
+                            child: Text(v.labelBn, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setStateDialog(() => selectedVoice = v);
+                  },
+                ),
+                const SizedBox(height: 12),
                 const Text('থিম কালার', style: TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 6),
                 Wrap(
@@ -77,14 +95,14 @@ class CharacterTab extends StatelessWidget {
                       .toList(),
                 ),
                 const SizedBox(height: 12),
-                Text('ভয়েস পিচ: ${pitch.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                Text('ফলব্যাক পিচ: ${pitch.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
                 Slider(
                   value: pitch,
                   min: 0.7,
                   max: 1.4,
                   onChanged: (v) => setStateDialog(() => pitch = v),
                 ),
-                Text('ভয়েস স্পিড: ${rate.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                Text('ফলব্যাক স্পিড: ${rate.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
                 Slider(
                   value: rate,
                   min: 0.35,
@@ -108,6 +126,10 @@ class CharacterTab extends StatelessWidget {
                   accentHex: selectedHex,
                   voicePitch: pitch,
                   voiceRate: rate,
+                  geminiVoiceName: selectedVoice,
+                  geminiVoiceStyle: styleCtrl.text.trim().isEmpty
+                      ? 'Natural, warm, expressive companion speaking Bengali mixed with light English'
+                      : styleCtrl.text.trim(),
                   systemStyle: styleCtrl.text.trim().isEmpty
                       ? 'You are $name, a caring helpful AI assistant speaking natural Bengali mixed with English.'
                       : styleCtrl.text.trim(),
