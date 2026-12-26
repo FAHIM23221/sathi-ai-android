@@ -2,6 +2,10 @@
 
 `@Stonic_AI`-এর আদলে তৈরি একটি **Flutter Android AI অ্যাসিস্ট্যান্ট** (ডিফল্ট বাংলা + ইংরেজি মিক্স, Gemini API এবং লোকাল-ফার্স্ট + অপশনাল Supabase ক্লাউড সিঙ্ক)।
 
+## সরাসরি APK ডাউনলোড (`v1.0.0`)
+- **[Sathi-AI-v1.0.0-arm64-v8a.apk (18.6 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.0.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
+- **[Sathi-AI-v1.0.0-armeabi-v7a.apk (16.3 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.0.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
+
 ## মূল ফিচারসমূহ
 - **অ্যানিমেটেড Sathi Orb (`VOICE`):** মুড, ভয়েস ইনপুট ও স্পিকিং সাউন্ড লেভেল অনুযায়ী গ্লোয়িং অ্যানিমেশন।
 - **বাংলা + ইংরেজি ভয়েস চ্যাট:** `speech_to_text` (`bn_BD` / `bn_IN` / `en_US`) এবং ক্যারেক্টার-টিউনড `flutter_tts`।
