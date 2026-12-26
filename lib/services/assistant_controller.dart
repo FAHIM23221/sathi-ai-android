@@ -5,9 +5,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import 'awareness_service.dart';
+import 'briefing_service.dart';
 import 'cloud_sync_service.dart';
 import 'device_action_service.dart';
 import 'gemini_service.dart';
+import 'routine_service.dart';
 import 'storage_service.dart';
 import 'voice_service.dart';
 
@@ -73,6 +75,7 @@ class AssistantController extends ChangeNotifier {
 
   final StorageService _storage = StorageService();
   final AwarenessService _awareness = AwarenessService();
+  final BriefingService _briefingService = BriefingService();
   final VoiceService _voice = VoiceService();
   final GeminiService _gemini = GeminiService();
   final CloudSyncService _cloud = CloudSyncService();
@@ -84,16 +87,21 @@ class AssistantController extends ChangeNotifier {
   bool isListening = false;
   bool isSpeaking = false;
   bool isSyncing = false;
+  bool loadingBriefing = false;
+  bool isUnlocked = true;
   double soundLevel = 0.0;
   String liveTranscript = '';
   String? statusBanner;
 
   String geminiApiKey = '';
+  String appPin = '';
   AppSettings settings = const AppSettings();
+  DailyBriefingData? briefing;
   List<CharacterPersona> customCharacters = [];
   List<ChatMessage> messages = [];
   List<MemoryItem> memories = [];
   List<TaskItem> tasks = [];
+  List<MoodLogEntry> moodLogs = [];
   DeviceAwarenessSnapshot awareness = DeviceAwarenessSnapshot(
     batteryLevel: -1,
     isCharging: false,
@@ -126,10 +134,13 @@ class AssistantController extends ChangeNotifier {
   Future<void> init() async {
     settings = await _storage.loadSettings();
     geminiApiKey = await _storage.loadGeminiApiKey();
+    appPin = await _storage.loadAppPin();
+    isUnlocked = !(settings.pinLockEnabled && appPin.isNotEmpty);
     customCharacters = await _storage.loadCustomCharacters();
     memories = await _storage.loadMemories();
     tasks = await _storage.loadTasks();
     messages = await _storage.loadMessages();
+    moodLogs = await _storage.loadMoodLogs();
     await refreshAwareness();
     await _voice.initTts();
 
@@ -155,11 +166,204 @@ class AssistantController extends ChangeNotifier {
       mood = AssistantMood.worried;
     }
 
+    // Listen for Share-to-Sathi intents (text/images from other apps)
+    DeviceActionService.setSharedContentListener(_handleSharedPayload);
+    final initialShared = await DeviceActionService.consumeSharedContent();
+    if (initialShared['text'] != null || initialShared['imageBase64'] != null) {
+      _handleSharedPayload(initialShared['text'], initialShared['imageBase64']);
+    }
+
+    // Schedule daily morning/late-night care notifications
+    if (settings.careNotificationsEnabled) {
+      DeviceActionService.scheduleCareNotifications(
+        enable: true,
+        userName: settings.userName,
+      );
+    }
+
     initialized = true;
     notifyListeners();
 
-    if (settings.alwaysOnMic && _isAppForeground && !_micPausedByUser) {
+    // Fetch live BD weather & prayer times in background without blocking splash
+    refreshBriefing();
+
+    if (isUnlocked && settings.alwaysOnMic && _isAppForeground && !_micPausedByUser) {
       _scheduleAlwaysOnRestart(delayMs: 650);
+    }
+  }
+
+  void _handleSharedPayload(String? sharedText, String? sharedImageBase64) {
+    if (sharedImageBase64 != null && sharedImageBase64.isNotEmpty) {
+      pendingImageBase64 = sharedImageBase64;
+      pendingImageName = 'shared_image.jpg';
+      statusBanner = 'শেয়ার করা ছবি যুক্ত হয়েছে—প্রশ্ন লিখে পাঠান!';
+      notifyListeners();
+    } else if (sharedText != null && sharedText.trim().isNotEmpty) {
+      sendMessage('এই শেয়ার করা লেখাটা দেখে বাংলায় সহজ করে বলো:\n${sharedText.trim()}');
+    }
+  }
+
+  Future<void> refreshBriefing() async {
+    loadingBriefing = true;
+    notifyListeners();
+    briefing = await _briefingService.fetch(settings.cityEn);
+    loadingBriefing = false;
+    notifyListeners();
+  }
+
+  Future<void> runRoutine(RoutineId id) async {
+    switch (id) {
+      case RoutineId.goodMorning:
+        await refreshBriefing();
+        final data = briefing;
+        final text = data != null
+            ? data.toSpokenSummaryBn(settings.userName, pendingTaskCount)
+            : 'সুপ্রভাত ${settings.userName}! আজকের জন্য তোমার $pendingTaskCount টা কাজ পেন্ডিং আছে। দারুণ একটি দিন হোক!';
+        _appendAssistantMessage(text, AssistantMood.happy, skillTag: '☀️ Good Morning');
+        if (settings.autoSpeak) {
+          await _speakWithCurrentVoice(text, AssistantMood.happy);
+        }
+        break;
+      case RoutineId.goodNight:
+        await _actions.execute(
+          const DeviceActionDraft(type: 'torch_off'),
+          onWebSearch: openWebSearch,
+          onYouTubeSearch: openYouTubeSearch,
+          onMaps: openMaps,
+          onDial: openDialer,
+        );
+        await _actions.execute(
+          const DeviceActionDraft(
+            type: 'set_alarm',
+            target: 'সকালের ঘুম ভাঙার অ্যালার্ম',
+            hour: 6,
+            minute: 30,
+          ),
+          onWebSearch: openWebSearch,
+          onYouTubeSearch: openYouTubeSearch,
+          onMaps: openMaps,
+          onDial: openDialer,
+        );
+        final text =
+            'শুভ রাত্রি ${settings.userName}! টর্চ বন্ধ করে সকাল ৬:৩০ এর অ্যালার্ম সেট করে দিয়েছি। নিশ্চিন্তে ঘুমাও।';
+        _appendAssistantMessage(text, AssistantMood.caring, skillTag: '🌙 Good Night');
+        if (settings.autoSpeak) {
+          await _speakWithCurrentVoice(text, AssistantMood.caring);
+        }
+        break;
+      case RoutineId.studyFocus:
+        await _actions.execute(
+          const DeviceActionDraft(
+            type: 'set_timer',
+            target: 'Focus Pomodoro (25 min)',
+            seconds: 1500,
+          ),
+          onWebSearch: openWebSearch,
+          onYouTubeSearch: openYouTubeSearch,
+          onMaps: openMaps,
+          onDial: openDialer,
+        );
+        final text =
+            'দারুণ ${settings.userName}! ২৫ মিনিটের Focus টাইমার চালু করে দিলাম। মন দিয়ে কাজটা শেষ করো, আমি আছি।';
+        _appendAssistantMessage(text, AssistantMood.happy, skillTag: '📚 Focus 25m');
+        if (settings.autoSpeak) {
+          await _speakWithCurrentVoice(text, AssistantMood.happy);
+        }
+        break;
+      case RoutineId.emergencyTorch:
+        await _actions.execute(
+          const DeviceActionDraft(type: 'torch_on'),
+          onWebSearch: openWebSearch,
+          onYouTubeSearch: openYouTubeSearch,
+          onMaps: openMaps,
+          onDial: openDialer,
+        );
+        final text = 'টর্চ জ্বালিয়ে দিয়েছি ${settings.userName}! কোনো দরকার হলে বলো।';
+        _appendAssistantMessage(text, AssistantMood.worried, skillTag: '🔦 Flash Alert');
+        if (settings.autoSpeak) {
+          await _speakWithCurrentVoice(text, AssistantMood.worried);
+        }
+        break;
+    }
+  }
+
+  Future<void> sendTestCareNotification() async {
+    await DeviceActionService.showCareNotification(
+      title: 'সাথী AI • খোঁজ নিতে এলাম 💙',
+      body: '${settings.userName}, কেমন আছো? এখন তোমার $pendingTaskCount টা কাজ পেন্ডিং আছে।',
+    );
+  }
+
+  bool unlockWithPin(String pin) {
+    if (pin.trim() == appPin.trim()) {
+      isUnlocked = true;
+      notifyListeners();
+      if (settings.alwaysOnMic && _isAppForeground && !_micPausedByUser) {
+        _scheduleAlwaysOnRestart(delayMs: 500);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> configurePin({required bool enabled, String? newPin}) async {
+    if (newPin != null && newPin.trim().length == 4) {
+      appPin = newPin.trim();
+      await _storage.saveAppPin(appPin);
+    }
+    settings = settings.copyWith(pinLockEnabled: enabled && appPin.length == 4);
+    await _storage.saveSettings(settings);
+    isUnlocked = true;
+    notifyListeners();
+  }
+
+  String exportBackupJson() {
+    return jsonEncode({
+      'app': 'Sathi AI',
+      'version': '1.5.0',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'memories': memories.map((m) => m.toJson()).toList(),
+      'tasks': tasks.map((t) => t.toJson()).toList(),
+      'customCharacters': customCharacters.map((c) => c.toJson()).toList(),
+      'moodLogs': moodLogs.map((l) => l.toJson()).toList(),
+    });
+  }
+
+  Future<String> importBackupJson(String rawJson) async {
+    try {
+      final decoded = jsonDecode(rawJson.trim()) as Map<String, dynamic>;
+      if (decoded['memories'] is List) {
+        memories = (decoded['memories'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(MemoryItem.fromJson)
+            .toList();
+        await _storage.saveMemories(memories);
+      }
+      if (decoded['tasks'] is List) {
+        tasks = (decoded['tasks'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(TaskItem.fromJson)
+            .toList();
+        await _storage.saveTasks(tasks);
+      }
+      if (decoded['customCharacters'] is List) {
+        customCharacters = (decoded['customCharacters'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(CharacterPersona.fromJson)
+            .toList();
+        await _storage.saveCustomCharacters(customCharacters);
+      }
+      if (decoded['moodLogs'] is List) {
+        moodLogs = (decoded['moodLogs'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(MoodLogEntry.fromJson)
+            .toList();
+        await _storage.saveMoodLogs(moodLogs);
+      }
+      notifyListeners();
+      return 'ব্যাকআপ সফলভাবে রিস্টোর হয়েছে!';
+    } catch (_) {
+      return 'ভুল JSON ফরম্যাট—দয়া করে সঠিক ব্যাকআপ টেক্সট পেস্ট করুন।';
     }
   }
 
@@ -315,6 +519,22 @@ class AssistantController extends ChangeNotifier {
     final image = pendingImageBase64;
     if (text.isEmpty && (image == null || image.isEmpty)) return;
 
+    // Trigger multi-action smart routines instantly on voice/text match
+    if (image == null || image.isEmpty) {
+      final matchedRoutine = SmartRoutine.detectFromText(text);
+      if (matchedRoutine != null) {
+        messages.add(ChatMessage(
+          id: _newId(),
+          isUser: true,
+          text: text,
+          timestamp: DateTime.now(),
+        ));
+        await _storage.saveMessages(messages);
+        await runRoutine(matchedRoutine);
+        return;
+      }
+    }
+
     _restartMicTimer?.cancel();
     await _voice.stopListening(unmuteBeep: false);
     await _voice.stopSpeaking();
@@ -352,6 +572,15 @@ class AssistantController extends ChangeNotifier {
     isThinking = false;
     _baseMood = result.mood;
     mood = result.mood;
+
+    moodLogs.insert(
+      0,
+      MoodLogEntry(mood: result.mood, timestamp: DateTime.now()),
+    );
+    if (moodLogs.length > 60) {
+      moodLogs = moodLogs.sublist(0, 60);
+    }
+    await _storage.saveMoodLogs(moodLogs);
 
     String? skillTag;
     if (result.newMemories.isNotEmpty) {

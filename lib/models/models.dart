@@ -429,6 +429,30 @@ class TaskItem {
       );
 }
 
+class MoodLogEntry {
+  const MoodLogEntry({
+    required this.mood,
+    required this.timestamp,
+    this.note,
+  });
+
+  final AssistantMood mood;
+  final DateTime timestamp;
+  final String? note;
+
+  Map<String, dynamic> toJson() => {
+        'mood': mood.name,
+        'timestamp': timestamp.toIso8601String(),
+        'note': note,
+      };
+
+  factory MoodLogEntry.fromJson(Map<String, dynamic> json) => MoodLogEntry(
+        mood: AssistantMoodX.fromString(json['mood'] as String?),
+        timestamp: DateTime.tryParse(json['timestamp'] as String? ?? '') ?? DateTime.now(),
+        note: json['note'] as String?,
+      );
+}
+
 class AppSettings {
   const AppSettings({
     this.userName = 'বন্ধু',
@@ -440,6 +464,9 @@ class AppSettings {
     this.geminiVoiceOverride = '',
     this.voiceLocale = 'bn_BD',
     this.proactiveAwareness = true,
+    this.careNotificationsEnabled = true,
+    this.pinLockEnabled = false,
+    this.cityEn = 'Dhaka',
     this.selectedCharacterId = 'sathi',
     this.supabaseUrl = '',
     this.supabaseAnonKey = '',
@@ -454,6 +481,9 @@ class AppSettings {
   final String geminiVoiceOverride;
   final String voiceLocale;
   final bool proactiveAwareness;
+  final bool careNotificationsEnabled;
+  final bool pinLockEnabled;
+  final String cityEn;
   final String selectedCharacterId;
   final String supabaseUrl;
   final String supabaseAnonKey;
@@ -471,6 +501,9 @@ class AppSettings {
     String? geminiVoiceOverride,
     String? voiceLocale,
     bool? proactiveAwareness,
+    bool? careNotificationsEnabled,
+    bool? pinLockEnabled,
+    String? cityEn,
     String? selectedCharacterId,
     String? supabaseUrl,
     String? supabaseAnonKey,
@@ -485,6 +518,10 @@ class AppSettings {
       geminiVoiceOverride: geminiVoiceOverride ?? this.geminiVoiceOverride,
       voiceLocale: voiceLocale ?? this.voiceLocale,
       proactiveAwareness: proactiveAwareness ?? this.proactiveAwareness,
+      careNotificationsEnabled:
+          careNotificationsEnabled ?? this.careNotificationsEnabled,
+      pinLockEnabled: pinLockEnabled ?? this.pinLockEnabled,
+      cityEn: cityEn ?? this.cityEn,
       selectedCharacterId: selectedCharacterId ?? this.selectedCharacterId,
       supabaseUrl: supabaseUrl ?? this.supabaseUrl,
       supabaseAnonKey: supabaseAnonKey ?? this.supabaseAnonKey,
@@ -501,6 +538,9 @@ class AppSettings {
         'geminiVoiceOverride': geminiVoiceOverride,
         'voiceLocale': voiceLocale,
         'proactiveAwareness': proactiveAwareness,
+        'careNotificationsEnabled': careNotificationsEnabled,
+        'pinLockEnabled': pinLockEnabled,
+        'cityEn': cityEn,
         'selectedCharacterId': selectedCharacterId,
         'supabaseUrl': supabaseUrl,
         'supabaseAnonKey': supabaseAnonKey,
@@ -516,6 +556,9 @@ class AppSettings {
         geminiVoiceOverride: json['geminiVoiceOverride'] as String? ?? '',
         voiceLocale: json['voiceLocale'] as String? ?? 'bn_BD',
         proactiveAwareness: json['proactiveAwareness'] as bool? ?? true,
+        careNotificationsEnabled: json['careNotificationsEnabled'] as bool? ?? true,
+        pinLockEnabled: json['pinLockEnabled'] as bool? ?? false,
+        cityEn: json['cityEn'] as String? ?? 'Dhaka',
         selectedCharacterId: json['selectedCharacterId'] as String? ?? 'sathi',
         supabaseUrl: json['supabaseUrl'] as String? ?? '',
         supabaseAnonKey: json['supabaseAnonKey'] as String? ?? '',

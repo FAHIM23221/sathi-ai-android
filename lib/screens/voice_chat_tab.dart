@@ -16,11 +16,15 @@ class VoiceChatTab extends StatefulWidget {
 
 class _VoiceChatTabState extends State<VoiceChatTab> {
   final TextEditingController _input = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  bool _searching = false;
+  String _searchQuery = '';
 
   @override
   void dispose() {
     _input.dispose();
+    _searchCtrl.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -52,12 +56,17 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
     final isOrbActive = c.isSpeaking ||
         c.isThinking ||
         (c.isListening && (c.liveTranscript.isNotEmpty || c.soundLevel > 0.24));
+    final displayedMessages = _searchQuery.trim().isEmpty
+        ? c.messages
+        : c.messages
+            .where((m) => m.text.toLowerCase().contains(_searchQuery.trim().toLowerCase()))
+            .toList();
 
     return Column(
       children: [
-        // Top header with character badge + awareness pill
+        // Top header with character badge + awareness pill + search toggle
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(16, 12, 10, 4),
           child: Row(
             children: [
               Expanded(
@@ -112,7 +121,23 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                 accent: accent,
                 onTap: () => c.triggerProactiveCheckIn(),
               ),
-              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'চ্যাট সার্চ',
+                onPressed: () {
+                  setState(() {
+                    _searching = !_searching;
+                    if (!_searching) {
+                      _searchCtrl.clear();
+                      _searchQuery = '';
+                    }
+                  });
+                },
+                icon: Icon(
+                  _searching ? Icons.search_off_rounded : Icons.search_rounded,
+                  color: _searching ? accent : Colors.white.withValues(alpha: 0.7),
+                  size: 20,
+                ),
+              ),
               IconButton(
                 tooltip: 'চ্যাট ক্লিয়ার',
                 onPressed: () => c.clearChat(),
@@ -125,6 +150,28 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
             ],
           ),
         ),
+        if (_searching)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+            child: TextField(
+              controller: _searchCtrl,
+              autofocus: true,
+              style: const TextStyle(color: Colors.white, fontSize: 13.5),
+              onChanged: (v) => setState(() => _searchQuery = v),
+              decoration: InputDecoration(
+                hintText: 'পুরোনো চ্যাট খুঁজুন...',
+                hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.42)),
+                prefixIcon: Icon(Icons.search_rounded, color: accent, size: 19),
+                filled: true,
+                fillColor: const Color(0xFF151E35),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
 
         // Compact animated orb hero
         Padding(
@@ -226,15 +273,22 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
 
         // Chat stream
         Expanded(
-          child: ListView.builder(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
-            itemCount: c.messages.length,
-            itemBuilder: (context, index) {
-              final msg = c.messages[index];
-              return _ChatBubble(message: msg, accent: accent);
-            },
-          ),
+          child: displayedMessages.isEmpty
+              ? Center(
+                  child: Text(
+                    'কোনো মেসেজ খুঁজে পাওয়া যায়নি',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 13.5),
+                  ),
+                )
+              : ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+                  itemCount: displayedMessages.length,
+                  itemBuilder: (context, index) {
+                    final msg = displayedMessages[index];
+                    return _ChatBubble(message: msg, accent: accent);
+                  },
+                ),
         ),
 
         // Pending image attachment preview

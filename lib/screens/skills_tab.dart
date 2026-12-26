@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/assistant_controller.dart';
+import '../services/briefing_service.dart';
+import '../services/routine_service.dart';
 
 class SkillsTab extends StatelessWidget {
   const SkillsTab({super.key, required this.controller, required this.onOpenChat});
@@ -123,15 +125,88 @@ class SkillsTab extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
         children: [
           const Text(
-            'স্কিলস ও অ্যাকশন',
+            'স্কিলস ও রুটিন',
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
           ),
           const SizedBox(height: 4),
           Text(
-            'অ্যাসিস্ট্যান্টের কুইক টুলস এবং টু-ডু লিস্ট',
+            'দৈনিক ব্রিফিং, স্মার্ট রুটিন, কুইক টুলস ও টু-ডু লিস্ট',
             style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.65)),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+
+          // Live Bangladesh Weather + Prayer Times Briefing Card
+          _DailyBriefingCard(
+            briefing: c.briefing,
+            loading: c.loadingBriefing,
+            cityNameEn: c.settings.cityEn,
+            accent: accent,
+            onRefresh: c.refreshBriefing,
+            onSpeakBriefing: () {
+              c.runRoutine(RoutineId.goodMorning);
+              onOpenChat();
+            },
+          ),
+          const SizedBox(height: 18),
+
+          // Smart Multi-Action Routines
+          const Text(
+            'স্মার্ট রুটিন (১ ট্যাপে একাধিক কাজ)',
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: Colors.white),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 86,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: SmartRoutine.all.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, idx) {
+                final r = SmartRoutine.all[idx];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    c.runRoutine(r.id);
+                    onOpenChat();
+                  },
+                  child: Container(
+                    width: 152,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131D36),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: accent.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          '${r.emoji} ${r.titleBn}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          r.subtitleBn,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.6),
+                            fontSize: 11,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 18),
 
           // Quick Skills Grid
           GridView.count(
@@ -284,6 +359,131 @@ class SkillsTab extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _DailyBriefingCard extends StatelessWidget {
+  const _DailyBriefingCard({
+    required this.briefing,
+    required this.loading,
+    required this.cityNameEn,
+    required this.accent,
+    required this.onRefresh,
+    required this.onSpeakBriefing,
+  });
+
+  final DailyBriefingData? briefing;
+  final bool loading;
+  final String cityNameEn;
+  final Color accent;
+  final VoidCallback onRefresh;
+  final VoidCallback onSpeakBriefing;
+
+  @override
+  Widget build(BuildContext context) {
+    final city = BdCity.byName(cityNameEn);
+    final w = briefing?.weather;
+    final p = briefing?.prayerTimes;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            accent.withValues(alpha: 0.16),
+            const Color(0xFF121A30),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('☀️', style: TextStyle(fontSize: 18)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${city.nameBn} • আজকের ব্রিফিং',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+                ),
+              ),
+              IconButton(
+                constraints: const BoxConstraints(),
+                padding: const EdgeInsets.all(4),
+                onPressed: loading ? null : onRefresh,
+                icon: loading
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: accent),
+                      )
+                    : Icon(Icons.refresh_rounded, color: accent, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (w != null)
+            Text(
+              '🌡️ ${w.tempC.round()}°C • ${w.conditionBn} (বৃষ্টির সম্ভাবনা ${w.rainChance}%)',
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+            )
+          else
+            Text(
+              loading ? 'আবহাওয়া ও নামাজের সময় আনা হচ্ছে...' : 'লাইভ আবহাওয়া দেখতে রিফ্রেশ চাপুন',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 12.5),
+            ),
+          if (p != null) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _PrayerPill('ফজর', p.fajr),
+                _PrayerPill('যোহর', p.dhuhr),
+                _PrayerPill('আসর', p.asr),
+                _PrayerPill('মাগরিব', p.maghrib),
+                _PrayerPill('এশা', p.isha),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              onPressed: onSpeakBriefing,
+              icon: const Icon(Icons.volume_up_rounded, size: 18),
+              label: const Text('ভয়েসে ব্রিফিং শোনাও'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrayerPill extends StatelessWidget {
+  const _PrayerPill(this.label, this.time);
+  final String label;
+  final String time;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        '$label $time',
+        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
       ),
     );
   }

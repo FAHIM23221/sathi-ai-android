@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../services/assistant_controller.dart';
+import '../services/briefing_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/device_action_service.dart';
 
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key, required this.controller});
@@ -335,6 +337,129 @@ class _SettingsTabState extends State<SettingsTab> {
         ),
         const SizedBox(height: 12),
 
+        // Bangladesh Daily Briefing & Care Notifications
+        _SectionCard(
+          title: 'বাংলাদেশ ব্রিফিং ও নোটিফিকেশন',
+          icon: Icons.notifications_active_outlined,
+          accent: accent,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: c.settings.cityEn,
+              dropdownColor: const Color(0xFF1A2440),
+              style: const TextStyle(color: Colors.white),
+              decoration: _inputDeco('আপনার শহর (আবহাওয়া ও নামাজের সময়)'),
+              items: BdCity.cities
+                  .map((city) => DropdownMenuItem(
+                        value: city.nameEn,
+                        child: Text('${city.nameBn} (${city.nameEn})'),
+                      ))
+                  .toList(),
+              onChanged: (v) async {
+                if (v == null) return;
+                await c.updateSettings(c.settings.copyWith(cityEn: v));
+                await c.refreshBriefing();
+              },
+            ),
+            const SizedBox(height: 6),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('দৈনিক কেয়ার নোটিফিকেশন', style: TextStyle(color: Colors.white)),
+              subtitle: const Text(
+                'সকাল ৯টা ও রাত ১১:৩০-এ সাথী নিজে থেকেই খোঁজ নেবে',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              value: c.settings.careNotificationsEnabled,
+              activeThumbColor: accent,
+              onChanged: (v) async {
+                await c.updateSettings(c.settings.copyWith(careNotificationsEnabled: v));
+                await DeviceActionService.scheduleCareNotifications(
+                  enable: v,
+                  userName: c.settings.userName,
+                );
+              },
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  await c.sendTestCareNotification();
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('টেস্ট নোটিফিকেশন পাঠানো হয়েছে!')),
+                  );
+                },
+                icon: const Icon(Icons.notifications_outlined, size: 18),
+                label: const Text('নোটিফিকেশন টেস্ট করুন'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Privacy PIN Lock & Offline Backup
+        _SectionCard(
+          title: 'প্রাইভেসি পিন ও অফলাইন ব্যাকআপ',
+          icon: Icons.lock_outline_rounded,
+          accent: accent,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('৪-সংখ্যার অ্যাপ পিন লক', style: TextStyle(color: Colors.white)),
+              subtitle: Text(
+                c.settings.pinLockEnabled
+                    ? 'সুরক্ষিত — অ্যাপ খোলার সময় পিন চাইবে'
+                    : 'চালু করে প্রাইভেট মেমোরি ও চ্যাট লক করুন',
+                style: const TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              value: c.settings.pinLockEnabled,
+              activeThumbColor: accent,
+              onChanged: (enable) async {
+                if (!enable) {
+                  await c.configurePin(enabled: false);
+                  return;
+                }
+                _showSetPinDialog(context, c);
+              },
+            ),
+            if (c.settings.pinLockEnabled)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _showSetPinDialog(context, c),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('পিন পরিবর্তন করুন'),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      final data = c.exportBackupJson();
+                      Clipboard.setData(ClipboardData(text: data));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('পুরো ব্যাকআপ JSON কপি করা হয়েছে!')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_all_rounded, size: 18),
+                    label: const Text('JSON কপি'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _showImportBackupDialog(context, c),
+                    icon: const Icon(Icons.restore_rounded, size: 18),
+                    label: const Text('রিস্টোর'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
         // Optional Cloud Backup (Supabase)
         _SectionCard(
           title: 'ক্লাউড ব্যাকআপ (অপশনাল Supabase)',
@@ -410,6 +535,75 @@ class _SettingsTabState extends State<SettingsTab> {
           ],
         ),
       ],
+    );
+  }
+
+  void _showSetPinDialog(BuildContext context, AssistantController c) {
+    final pinCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF11182C),
+        title: const Text('৪-সংখ্যার পিন সেট করুন', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          obscureText: true,
+          autofocus: true,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontSize: 22, letterSpacing: 10),
+          decoration: _inputDeco('যেমন: 1234').copyWith(counterText: ''),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+          FilledButton(
+            onPressed: () async {
+              final pin = pinCtrl.text.trim();
+              if (pin.length != 4) return;
+              final messenger = ScaffoldMessenger.of(context);
+              Navigator.pop(ctx);
+              await c.configurePin(enabled: true, newPin: pin);
+              if (!mounted) return;
+              messenger.showSnackBar(
+                const SnackBar(content: Text('অ্যাপ পিন লক চালু হয়েছে!')),
+              );
+            },
+            child: const Text('সেভ করুন'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showImportBackupDialog(BuildContext context, AssistantController c) {
+    final jsonCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF11182C),
+        title: const Text('ব্যাকআপ JSON রিস্টোর', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: jsonCtrl,
+          maxLines: 5,
+          style: const TextStyle(color: Colors.white, fontSize: 12),
+          decoration: _inputDeco('কপি করা ব্যাকআপ JSON এখানে পেস্ট করুন...'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+          FilledButton(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final raw = jsonCtrl.text;
+              Navigator.pop(ctx);
+              final msg = await c.importBackupJson(raw);
+              if (!mounted) return;
+              messenger.showSnackBar(SnackBar(content: Text(msg)));
+            },
+            child: const Text('রিস্টোর'),
+          ),
+        ],
+      ),
     );
   }
 

@@ -72,11 +72,105 @@ class _SathiAiAppState extends State<SathiAiApp> with WidgetsBindingObserver {
               ),
             ),
           ),
-          home: _controller.initialized
-              ? HomeScreen(controller: _controller)
-              : const _SplashLoader(),
+          home: !_controller.initialized
+              ? const _SplashLoader()
+              : (!_controller.isUnlocked
+                  ? _PinLockScreen(controller: _controller)
+                  : HomeScreen(controller: _controller)),
         );
       },
+    );
+  }
+}
+
+class _PinLockScreen extends StatefulWidget {
+  const _PinLockScreen({required this.controller});
+  final AssistantController controller;
+
+  @override
+  State<_PinLockScreen> createState() => _PinLockScreenState();
+}
+
+class _PinLockScreenState extends State<_PinLockScreen> {
+  final TextEditingController _pinCtrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  void _tryUnlock() {
+    final ok = widget.controller.unlockWithPin(_pinCtrl.text);
+    if (!ok) {
+      setState(() {
+        _error = 'পিন মেলেনি—আবার চেষ্টা করুন';
+        _pinCtrl.clear();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.controller.activeCharacter.accentColor;
+    return Scaffold(
+      backgroundColor: const Color(0xFF070C18),
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_rounded, size: 52, color: accent),
+                const SizedBox(height: 14),
+                const Text(
+                  'Sathi AI লক করা আছে',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'আপনার ৪-সংখ্যার প্রাইভেসি পিন দিন',
+                  style: TextStyle(fontSize: 13, color: Colors.white60),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _pinCtrl,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  maxLength: 4,
+                  textAlign: TextAlign.center,
+                  autofocus: true,
+                  style: const TextStyle(color: Colors.white, fontSize: 26, letterSpacing: 12),
+                  onSubmitted: (_) => _tryUnlock(),
+                  decoration: InputDecoration(
+                    counterText: '',
+                    filled: true,
+                    fillColor: const Color(0xFF141E36),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide(color: accent.withValues(alpha: 0.4)),
+                    ),
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(_error!, style: const TextStyle(color: Color(0xFFF59E0B), fontSize: 13)),
+                ],
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _tryUnlock,
+                    child: const Text('আনলক করুন'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

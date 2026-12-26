@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sathi_ai/models/models.dart';
+import 'package:sathi_ai/services/briefing_service.dart';
 import 'package:sathi_ai/services/device_action_service.dart';
 import 'package:sathi_ai/services/gemini_service.dart';
+import 'package:sathi_ai/services/routine_service.dart';
 import 'package:sathi_ai/services/voice_service.dart';
 
 void main() {
@@ -64,5 +66,33 @@ void main() {
     expect(actions.detectLocalCommand('open whatsapp')?.target, 'whatsapp');
     expect(actions.detectLocalCommand('ইউটিউব খোলো')?.type, 'open_app');
     expect(actions.detectLocalCommand('ইউটিউব খোলো')?.target, 'ইউটিউব');
+  });
+
+  test('SmartRoutine detects BN/EN voice triggers and formats BD briefing', () {
+    expect(SmartRoutine.detectFromText('গুড মর্নিং'), RoutineId.goodMorning);
+    expect(SmartRoutine.detectFromText('good night'), RoutineId.goodNight);
+    expect(SmartRoutine.detectFromText('পড়তে বসছি'), RoutineId.studyFocus);
+
+    final briefing = DailyBriefingData(
+      city: BdCity.cities.first,
+      weather: const WeatherSummary(
+        cityBn: 'ঢাকা',
+        tempC: 24,
+        rainChance: 10,
+        conditionBn: 'পরিষ্কার আকাশ',
+      ),
+      prayerTimes: const PrayerTimesSummary(
+        fajr: '5:18 AM',
+        dhuhr: '12:00 PM',
+        asr: '3:42 PM',
+        maghrib: '5:21 PM',
+        isha: '6:40 PM',
+      ),
+      fetchedAt: DateTime(2026, 12, 26),
+    );
+    final spoken = briefing.toSpokenSummaryBn('ফাহিম', 2);
+    expect(spoken, contains('ঢাকা'));
+    expect(spoken, contains('ফজর'));
+    expect(spoken, contains('2'));
   });
 }

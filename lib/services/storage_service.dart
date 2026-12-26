@@ -9,8 +9,11 @@ class StorageService {
   static const _kTasks = 'sathi_tasks_v1';
   static const _kCharacters = 'sathi_custom_chars_v1';
   static const _kSettings = 'sathi_settings_v1';
+  static const _kMoodLogs = 'sathi_mood_logs_v1';
   static const _kGeminiKey = 'sathi_gemini_api_key_v1';
   static const _kGeminiKeyFallback = 'sathi_gemini_api_key_fallback_v1';
+  static const _kAppPin = 'sathi_app_pin_v1';
+  static const _kAppPinFallback = 'sathi_app_pin_fallback_v1';
   static const _envGeminiKey = String.fromEnvironment('GEMINI_API_KEY');
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
@@ -55,6 +58,36 @@ class StorageService {
     }
   }
 
+  Future<String> loadAppPin() async {
+    try {
+      final stored = await _secureStorage.read(key: _kAppPin);
+      if (stored != null && stored.trim().isNotEmpty) return stored.trim();
+    } catch (_) {
+      final sp = await _sp;
+      return (sp.getString(_kAppPinFallback) ?? '').trim();
+    }
+    return '';
+  }
+
+  Future<void> saveAppPin(String pin) async {
+    final clean = pin.trim();
+    final sp = await _sp;
+    try {
+      if (clean.isEmpty) {
+        await _secureStorage.delete(key: _kAppPin);
+      } else {
+        await _secureStorage.write(key: _kAppPin, value: clean);
+      }
+      await sp.remove(_kAppPinFallback);
+    } catch (_) {
+      if (clean.isEmpty) {
+        await sp.remove(_kAppPinFallback);
+      } else {
+        await sp.setString(_kAppPinFallback, clean);
+      }
+    }
+  }
+
   Future<AppSettings> loadSettings() async {
     final sp = await _sp;
     final raw = sp.getString(_kSettings);
@@ -88,8 +121,7 @@ class StorageService {
 
   Future<void> saveMessages(List<ChatMessage> messages) async {
     final sp = await _sp;
-    // Keep last 80 messages without massive base64 payloads bloating SharedPreferences
-    final trimmed = messages.length > 80 ? messages.sublist(messages.length - 80) : messages;
+    final trimmed = messages.length > 120 ? messages.sublist(messages.length - 120) : messages;
     final sanitized = trimmed
         .map((m) => ChatMessage(
               id: m.id,
@@ -172,6 +204,30 @@ class StorageService {
     await sp.setString(
       _kCharacters,
       AppSettings.encodeList(chars, (c) => c.toJson()),
+    );
+  }
+
+  Future<List<MoodLogEntry>> loadMoodLogs() async {
+    final sp = await _sp;
+    final raw = sp.getString(_kMoodLogs);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(MoodLogEntry.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveMoodLogs(List<MoodLogEntry> logs) async {
+    final sp = await _sp;
+    final trimmed = logs.length > 60 ? logs.sublist(0, 60) : logs;
+    await sp.setString(
+      _kMoodLogs,
+      AppSettings.encodeList(trimmed, (l) => l.toJson()),
     );
   }
 }

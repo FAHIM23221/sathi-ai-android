@@ -118,6 +118,10 @@ class _MemoryTabState extends State<MemoryTab> {
                   '${c.activeCharacter.name} তোমার সম্পর্কে যা মনে রেখেছে (${c.memories.length} টি)',
                   style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.65)),
                 ),
+                if (c.moodLogs.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _MoodJournalStrip(logs: c.moodLogs, accent: accent),
+                ],
               ],
             ),
           ),
@@ -274,6 +278,71 @@ class _FilterPill extends StatelessWidget {
         side: BorderSide(
           color: selected ? accent : Colors.white.withValues(alpha: 0.12),
         ),
+      ),
+    );
+  }
+}
+
+class _MoodJournalStrip extends StatelessWidget {
+  const _MoodJournalStrip({required this.logs, required this.accent});
+  final List<MoodLogEntry> logs;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = <AssistantMood, int>{};
+    for (final entry in logs.take(40)) {
+      counts[entry.mood] = (counts[entry.mood] ?? 0) + 1;
+    }
+    final topMoods = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF121A30),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_graph_rounded, color: accent, size: 16),
+              const SizedBox(width: 6),
+              const Text(
+                'মুড ডায়েরি (সাম্প্রতিক)',
+                style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              Text(
+                '${logs.length} লগ',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 11),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: topMoods.take(5).map((e) {
+              final col = e.key.colorForAccent(accent);
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: col.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: col.withValues(alpha: 0.45)),
+                ),
+                child: Text(
+                  '${e.key.labelBn} · ${e.value}',
+                  style: TextStyle(color: col, fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
       ),
     );
   }

@@ -50,6 +50,53 @@ class DeviceActionService {
     } catch (_) {}
   }
 
+  static Future<Map<String, String?>> consumeSharedContent() async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>('consumeSharedContent');
+      return {
+        'text': res?['text'] as String?,
+        'imageBase64': res?['imageBase64'] as String?,
+      };
+    } catch (_) {
+      return {'text': null, 'imageBase64': null};
+    }
+  }
+
+  static void setSharedContentListener(
+    void Function(String? text, String? imageBase64) onShared,
+  ) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onSharedContent') {
+        final args = call.arguments as Map<dynamic, dynamic>?;
+        onShared(args?['text'] as String?, args?['imageBase64'] as String?);
+      }
+    });
+  }
+
+  static Future<void> scheduleCareNotifications({
+    required bool enable,
+    required String userName,
+  }) async {
+    try {
+      await _channel.invokeMethod<bool>('scheduleCareNotifications', {
+        'enable': enable,
+        'userName': userName,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> showCareNotification({
+    required String title,
+    required String body,
+  }) async {
+    try {
+      await _channel.invokeMethod<bool>('showCareNotification', {
+        'title': title,
+        'body': body,
+      });
+    } catch (_) {}
+  }
+
   /// Fast deterministic fallback parser so common Bengali/English phone commands
   /// always execute immediately even if Gemini forgets to emit structured `action`.
   DeviceActionDraft? detectLocalCommand(String message) {
