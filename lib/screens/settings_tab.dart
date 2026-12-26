@@ -1,0 +1,386 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../services/assistant_controller.dart';
+import '../services/cloud_sync_service.dart';
+
+class SettingsTab extends StatefulWidget {
+  const SettingsTab({super.key, required this.controller});
+  final AssistantController controller;
+
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _apiKeyCtrl;
+  late final TextEditingController _modelCtrl;
+  late final TextEditingController _sbUrlCtrl;
+  late final TextEditingController _sbKeyCtrl;
+
+  bool _hideKey = true;
+  bool _testing = false;
+  String? _testMessage;
+  bool _testOk = false;
+  String? _syncMessage;
+
+  static const _modelPresets = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-helium',
+    'gemini-2.5-flash-lite',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.controller.settings;
+    _nameCtrl = TextEditingController(text: s.userName);
+    _apiKeyCtrl = TextEditingController(text: widget.controller.geminiApiKey);
+    _modelCtrl = TextEditingController(text: s.geminiModel);
+    _sbUrlCtrl = TextEditingController(text: s.supabaseUrl);
+    _sbKeyCtrl = TextEditingController(text: s.supabaseAnonKey);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _apiKeyCtrl.dispose();
+    _modelCtrl.dispose();
+    _sbUrlCtrl.dispose();
+    _sbKeyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveAll() async {
+    final c = widget.controller;
+    await c.saveGeminiApiKey(_apiKeyCtrl.text);
+    await c.updateSettings(
+      c.settings.copyWith(
+        userName: _nameCtrl.text.trim().isEmpty ? 'বন্ধু' : _nameCtrl.text.trim(),
+        geminiModel: _modelCtrl.text.trim().isEmpty ? 'gemini-3.5-flash-lite' : _modelCtrl.text.trim(),
+        supabaseUrl: _sbUrlCtrl.text.trim(),
+        supabaseAnonKey: _sbKeyCtrl.text.trim(),
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('সেটিংস সেভ করা হয়েছে!')),
+    );
+  }
+
+  Future<void> _testGemini() async {
+    await _saveAll();
+    setState(() {
+      _testing = true;
+      _testMessage = null;
+    });
+    final (ok, msg) = await widget.controller.testGeminiConnection();
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _testOk = ok;
+      _testMessage = msg;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final accent = c.activeCharacter.accentColor;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+      children: [
+        const Text(
+          'সেটিংস',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Gemini API Key, ভয়েস এবং ক্লাউড ব্যাকআপ কনফিগার করুন',
+          style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.65)),
+        ),
+        const SizedBox(height: 16),
+
+        // User Profile
+        _SectionCard(
+          title: 'আপনার পরিচয়',
+          icon: Icons.person_outline_rounded,
+          accent: accent,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: _inputDeco('আপনাকে কী নামে ডাকবে? (যেমন: ফাহিম)'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Gemini Brain Config
+        _SectionCard(
+          title: 'Gemini AI কানেকশন',
+          icon: Icons.auto_awesome_rounded,
+          accent: accent,
+          children: [
+            Text(
+              'Google AI Studio থেকে ফ্রি API Key নিয়ে নিচে বসালে ফুল বাংলা+ইংরেজি AI ও ক্যামেরা ভিশন চালু হবে।',
+              style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.62)),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => c.openUrl('https://aistudio.google.com/apikey'),
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('API Key নিন (aistudio.google.com)'),
+              ),
+            ),
+            TextField(
+              controller: _apiKeyCtrl,
+              obscureText: _hideKey,
+              style: const TextStyle(color: Colors.white),
+              decoration: _inputDeco('AIza...').copyWith(
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _hideKey = !_hideKey),
+                  icon: Icon(
+                    _hideKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    color: Colors.white54,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _modelCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: _inputDeco('মডেল নাম (যেমন: gemini-3.5-flash-lite)'),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: _modelPresets
+                  .map((m) => ActionChip(
+                        label: Text(m, style: const TextStyle(fontSize: 11, color: Colors.white)),
+                        backgroundColor: const Color(0xFF1A2440),
+                        side: BorderSide(color: accent.withValues(alpha: 0.3)),
+                        onPressed: () => setState(() => _modelCtrl.text = m),
+                      ))
+                  .toList(),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _saveAll,
+                    icon: const Icon(Icons.save_rounded, size: 18),
+                    label: const Text('সেভ করুন'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _testing ? null : _testGemini,
+                    icon: _testing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.bolt_rounded, size: 18),
+                    label: const Text('টেস্ট করুন'),
+                  ),
+                ),
+              ],
+            ),
+            if (_testMessage != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _testMessage!,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: _testOk ? const Color(0xFF34D399) : const Color(0xFFF59E0B),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Voice & Awareness
+        _SectionCard(
+          title: 'ভয়েস ও অ্যাওয়্যারনেস',
+          icon: Icons.record_voice_over_rounded,
+          accent: accent,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('অটো-ভয়েস উত্তর (TTS)', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('উত্তর এলে নিজেই বাংলায় পড়ে শোনাবে', style: TextStyle(color: Colors.white54, fontSize: 12)),
+              value: c.settings.autoSpeak,
+              activeThumbColor: accent,
+              onChanged: (v) => c.updateSettings(c.settings.copyWith(autoSpeak: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('প্রো-অ্যাক্টিভ কেয়ার', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('লো-ব্যাটারি ও গভীর রাতে খোঁজ নেবে', style: TextStyle(color: Colors.white54, fontSize: 12)),
+              value: c.settings.proactiveAwareness,
+              activeThumbColor: accent,
+              onChanged: (v) => c.updateSettings(c.settings.copyWith(proactiveAwareness: v)),
+            ),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: c.settings.voiceLocale,
+              dropdownColor: const Color(0xFF1A2440),
+              style: const TextStyle(color: Colors.white),
+              decoration: _inputDeco('ভয়েস ভাষা'),
+              items: const [
+                DropdownMenuItem(value: 'bn_BD', child: Text('বাংলা (বাংলাদেশ) - bn_BD')),
+                DropdownMenuItem(value: 'bn_IN', child: Text('বাংলা (ভারত) - bn_IN')),
+                DropdownMenuItem(value: 'en_US', child: Text('English (US) - en_US')),
+              ],
+              onChanged: (v) {
+                if (v != null) c.updateSettings(c.settings.copyWith(voiceLocale: v));
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Optional Cloud Backup (Supabase)
+        _SectionCard(
+          title: 'ক্লাউড ব্যাকআপ (অপশনাল Supabase)',
+          icon: Icons.cloud_sync_rounded,
+          accent: accent,
+          children: [
+            Text(
+              'ডিফল্টভাবে সব ডাটা ফোনে লোকালি সেভ থাকে। চাইলে ফ্রি Supabase প্রজেক্টে মেমোরি ও কাজ ব্যাকআপ রাখতে পারবেন।',
+              style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.62)),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _sbUrlCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: _inputDeco('Supabase Project URL (https://xxx.supabase.co)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _sbKeyCtrl,
+              obscureText: true,
+              style: const TextStyle(color: Colors.white),
+              decoration: _inputDeco('Supabase Anon Key'),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: c.isSyncing
+                        ? null
+                        : () async {
+                            await _saveAll();
+                            final res = await c.pushToCloud();
+                            if (!mounted) return;
+                            setState(() => _syncMessage = res.messageBn);
+                          },
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                    label: const Text('ব্যাকআপ'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: c.isSyncing
+                        ? null
+                        : () async {
+                            await _saveAll();
+                            final res = await c.pullFromCloud();
+                            if (!mounted) return;
+                            setState(() => _syncMessage = res.messageBn);
+                          },
+                    icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                    label: const Text('রিস্টোর'),
+                  ),
+                ),
+              ],
+            ),
+            TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(const ClipboardData(text: CloudSyncService.setupSql));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Supabase SQL কপি করা হয়েছে!')),
+                );
+              },
+              icon: const Icon(Icons.copy_rounded, size: 15),
+              label: const Text('টেবিল বানানোর SQL কপি করুন'),
+            ),
+            if (_syncMessage != null)
+              Text(
+                _syncMessage!,
+                style: TextStyle(fontSize: 12, color: accent),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  InputDecoration _inputDeco(String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+        filled: true,
+        fillColor: const Color(0xFF1A2440),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+      );
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.title,
+    required this.icon,
+    required this.accent,
+    required this.children,
+  });
+
+  final String title;
+  final IconData icon;
+  final Color accent;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF121A30),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: accent, size: 19),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...children,
+        ],
+      ),
+    );
+  }
+}

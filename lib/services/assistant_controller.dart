@@ -1,0 +1,521 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../models/models.dart';
+import 'awareness_service.dart';
+import 'cloud_sync_service.dart';
+import 'gemini_service.dart';
+import 'storage_service.dart';
+import 'voice_service.dart';
+
+class AssistantController extends ChangeNotifier {
+  AssistantController() {
+    _voice.onSpeakingChanged = (speaking) {
+      isSpeaking = speaking;
+      if (speaking) {
+        mood = AssistantMood.speaking;
+        soundLevel = 0.65;
+      } else if (!isListening && !isThinking) {
+        mood = _baseMood;
+        soundLevel = 0.0;
+      }
+      notifyListeners();
+    };
+    _voice.onListeningChanged = (listening) {
+      isListening = listening;
+      if (listening) {
+        mood = AssistantMood.listening;
+      } else if (!isSpeaking && !isThinking) {
+        mood = _baseMood;
+        soundLevel = 0.0;
+      }
+      notifyListeners();
+    };
+    _voice.onSoundLevel = (lvl) {
+      soundLevel = lvl;
+      notifyListeners();
+    };
+  }
+
+  final StorageService _storage = StorageService();
+  final AwarenessService _awareness = AwarenessService();
+  final VoiceService _voice = VoiceService();
+  final GeminiService _gemini = GeminiService();
+  final CloudSyncService _cloud = CloudSyncService();
+  final ImagePicker _picker = ImagePicker();
+
+  bool initialized = false;
+  bool isThinking = false;
+  bool isListening = false;
+  bool isSpeaking = false;
+  bool isSyncing = false;
+  double soundLevel = 0.0;
+  String liveTranscript = '';
+  String? statusBanner;
+
+  String geminiApiKey = '';
+  AppSettings settings = const AppSettings();
+  List<CharacterPersona> customCharacters = [];
+  List<ChatMessage> messages = [];
+  List<MemoryItem> memories = [];
+  List<TaskItem> tasks = [];
+  DeviceAwarenessSnapshot awareness = DeviceAwarenessSnapshot(
+    batteryLevel: -1,
+    isCharging: false,
+    timeLabelBn: '',
+    periodBn: 'দিন',
+    now: DateTime.now(),
+  );
+
+  AssistantMood _baseMood = AssistantMood.calm;
+  AssistantMood mood = AssistantMood.calm;
+
+  String? pendingImageBase64;
+  String? pendingImageName;
+
+  List<CharacterPersona> get allCharacters => [
+        ...CharacterPersona.defaults,
+        ...customCharacters,
+      ];
+
+  CharacterPersona get activeCharacter {
+    return allCharacters.firstWhere(
+      (c) => c.id == settings.selectedCharacterId,
+      orElse: () => CharacterPersona.defaults.first,
+    );
+  }
+
+  int get pendingTaskCount => tasks.where((t) => !t.isDone).length;
+  bool get hasGeminiKey => geminiApiKey.trim().isNotEmpty;
+
+  Future<void> init() async {
+    settings = await _storage.loadSettings();
+    geminiApiKey = await _storage.loadGeminiApiKey();
+    customCharacters = await _storage.loadCustomCharacters();
+    memories = await _storage.loadMemories();
+    tasks = await _storage.loadTasks();
+    messages = await _storage.loadMessages();
+    await refreshAwareness();
+    await _voice.initTts();
+
+    if (messages.isEmpty) {
+      final greeting = _awareness.buildProactiveMessage(
+            awareness,
+            settings.userName,
+            pendingTaskCount,
+          ) ??
+          activeCharacter.greetingBn;
+      messages.add(ChatMessage(
+        id: _newId(),
+        isUser: false,
+        text: greeting,
+        timestamp: DateTime.now(),
+        mood: awareness.isLowBattery ? AssistantMood.worried : AssistantMood.caring,
+      ));
+      await _storage.saveMessages(messages);
+    }
+
+    if (settings.proactiveAwareness && awareness.isLowBattery) {
+      _baseMood = AssistantMood.worried;
+      mood = AssistantMood.worried;
+    }
+
+    initialized = true;
+    notifyListeners();
+  }
+
+  Future<void> refreshAwareness() async {
+    awareness = await _awareness.capture();
+    notifyListeners();
+  }
+
+  Future<void> triggerProactiveCheckIn() async {
+    await refreshAwareness();
+    final msg = _awareness.buildProactiveMessage(
+      awareness,
+      settings.userName,
+      pendingTaskCount,
+    );
+    final text = msg ??
+        '${settings.userName}, এখন ${awareness.periodBn} (${awareness.timeLabelBn})${awareness.batteryLevel >= 0 ? ", ব্যাটারি ${awareness.batteryLevel}%" : ""}। সব ঠিকঠাক চলছে তো?';
+    final checkMood = awareness.isLowBattery
+        ? AssistantMood.worried
+        : (awareness.isLateNight ? AssistantMood.caring : AssistantMood.happy);
+    _appendAssistantMessage(text, checkMood, skillTag: 'Awareness');
+    if (settings.autoSpeak) {
+      await _voice.speak(text, character: activeCharacter, locale: settings.voiceLocale);
+    }
+  }
+
+  Future<void> toggleListening() async {
+    if (isListening) {
+      await _voice.stopListening();
+      if (liveTranscript.trim().isNotEmpty) {
+        final text = liveTranscript.trim();
+        liveTranscript = '';
+        await sendMessage(text);
+      }
+      return;
+    }
+
+    await _voice.stopSpeaking();
+    liveTranscript = '';
+    final ok = await _voice.startListening(
+      locale: settings.voiceLocale,
+      onResult: (words, isFinal) async {
+        liveTranscript = words;
+        notifyListeners();
+        if (isFinal && words.trim().isNotEmpty) {
+          final finalText = words.trim();
+          liveTranscript = '';
+          await _voice.stopListening();
+          await sendMessage(finalText);
+        }
+      },
+    );
+    if (!ok) {
+      statusBanner = 'মাইক্রোফোন পারমিশন বা স্পিচ রিকগনিশন পাওয়া যায়নি।';
+      notifyListeners();
+    }
+  }
+
+  Future<void> stopSpeaking() => _voice.stopSpeaking();
+
+  Future<void> pickImage(ImageSource source) async {
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        imageQuality: 78,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      pendingImageBase64 = base64Encode(bytes);
+      pendingImageName = file.name;
+      statusBanner = 'ছবি যুক্ত হয়েছে: ${file.name}';
+      notifyListeners();
+    } catch (_) {
+      statusBanner = 'ছবি নেওয়া যায়নি—ক্যামেরা পারমিশন চেক করুন।';
+      notifyListeners();
+    }
+  }
+
+  void clearPendingImage() {
+    pendingImageBase64 = null;
+    pendingImageName = null;
+    notifyListeners();
+  }
+
+  Future<void> sendMessage(String rawText) async {
+    final text = rawText.trim();
+    final image = pendingImageBase64;
+    if (text.isEmpty && (image == null || image.isEmpty)) return;
+
+    await _voice.stopSpeaking();
+    await refreshAwareness();
+
+    final displayText = text.isEmpty ? '📷 ছবি পাঠিয়েছি—এতে কী আছে?' : text;
+    messages.add(ChatMessage(
+      id: _newId(),
+      isUser: true,
+      text: displayText,
+      timestamp: DateTime.now(),
+      imageBase64: image,
+    ));
+    pendingImageBase64 = null;
+    pendingImageName = null;
+    statusBanner = null;
+    isThinking = true;
+    mood = AssistantMood.thinking;
+    notifyListeners();
+    await _storage.saveMessages(messages);
+
+    final result = await _gemini.respond(
+      apiKey: geminiApiKey,
+      model: settings.geminiModel,
+      character: activeCharacter,
+      userName: settings.userName,
+      history: messages.sublist(0, messages.length - 1),
+      userMessage: text,
+      memories: memories,
+      pendingTasks: tasks.where((t) => !t.isDone).toList(),
+      awareness: awareness,
+      imageBase64: image,
+    );
+
+    isThinking = false;
+    _baseMood = result.mood;
+    mood = result.mood;
+
+    String? skillTag;
+    if (result.newMemories.isNotEmpty) {
+      for (final draft in result.newMemories) {
+        final exists = memories.any((m) => m.text.toLowerCase() == draft.text.toLowerCase());
+        if (!exists) {
+          memories.insert(
+            0,
+            MemoryItem(
+              id: _newId(),
+              text: draft.text,
+              category: draft.category,
+              createdAt: DateTime.now(),
+            ),
+          );
+        }
+      }
+      await _storage.saveMemories(memories);
+      skillTag = 'Memory Saved';
+    }
+
+    if (result.newTasks.isNotEmpty) {
+      for (final draft in result.newTasks) {
+        tasks.insert(
+          0,
+          TaskItem(
+            id: _newId(),
+            title: draft.title,
+            dueLabel: draft.dueLabel,
+            createdAt: DateTime.now(),
+          ),
+        );
+      }
+      await _storage.saveTasks(tasks);
+      skillTag = skillTag == null ? 'Task Added' : '$skillTag • Task';
+    }
+
+    if (result.searchQuery != null && result.searchQuery!.isNotEmpty) {
+      skillTag = 'Web Search';
+      await openWebSearch(result.searchQuery!);
+    }
+
+    if (result.usedDemoMode && skillTag == null) {
+      skillTag = 'Demo Mode';
+    }
+
+    _appendAssistantMessage(result.reply, result.mood, skillTag: skillTag);
+
+    if (settings.autoSpeak) {
+      await _voice.speak(
+        result.reply,
+        character: activeCharacter,
+        locale: settings.voiceLocale,
+      );
+    }
+  }
+
+  void _appendAssistantMessage(String text, AssistantMood replyMood, {String? skillTag}) {
+    messages.add(ChatMessage(
+      id: _newId(),
+      isUser: false,
+      text: text,
+      timestamp: DateTime.now(),
+      mood: replyMood,
+      skillTag: skillTag,
+    ));
+    _storage.saveMessages(messages);
+    notifyListeners();
+  }
+
+  Future<void> clearChat() async {
+    messages = [
+      ChatMessage(
+        id: _newId(),
+        isUser: false,
+        text: activeCharacter.greetingBn,
+        timestamp: DateTime.now(),
+        mood: AssistantMood.calm,
+      ),
+    ];
+    await _storage.saveMessages(messages);
+    notifyListeners();
+  }
+
+  // Memory operations
+  Future<void> addMemory(String text, MemoryCategory category) async {
+    if (text.trim().isEmpty) return;
+    memories.insert(
+      0,
+      MemoryItem(
+        id: _newId(),
+        text: text.trim(),
+        category: category,
+        createdAt: DateTime.now(),
+      ),
+    );
+    await _storage.saveMemories(memories);
+    notifyListeners();
+  }
+
+  Future<void> togglePinMemory(String id) async {
+    memories = memories
+        .map((m) => m.id == id ? m.copyWith(pinned: !m.pinned) : m)
+        .toList();
+    memories.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.createdAt.compareTo(a.createdAt);
+    });
+    await _storage.saveMemories(memories);
+    notifyListeners();
+  }
+
+  Future<void> deleteMemory(String id) async {
+    memories.removeWhere((m) => m.id == id);
+    await _storage.saveMemories(memories);
+    notifyListeners();
+  }
+
+  // Task operations
+  Future<void> addTask(String title, {String? dueLabel}) async {
+    if (title.trim().isEmpty) return;
+    tasks.insert(
+      0,
+      TaskItem(
+        id: _newId(),
+        title: title.trim(),
+        dueLabel: dueLabel?.trim().isEmpty == true ? null : dueLabel?.trim(),
+        createdAt: DateTime.now(),
+      ),
+    );
+    await _storage.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  Future<void> toggleTask(String id) async {
+    tasks = tasks
+        .map((t) => t.id == id ? t.copyWith(isDone: !t.isDone) : t)
+        .toList();
+    await _storage.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  Future<void> deleteTask(String id) async {
+    tasks.removeWhere((t) => t.id == id);
+    await _storage.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  // Character operations
+  Future<void> selectCharacter(String characterId) async {
+    settings = settings.copyWith(selectedCharacterId: characterId);
+    await _storage.saveSettings(settings);
+    _baseMood = AssistantMood.happy;
+    mood = AssistantMood.happy;
+    final greeting = activeCharacter.greetingBn;
+    _appendAssistantMessage(greeting, AssistantMood.happy, skillTag: activeCharacter.name);
+    if (settings.autoSpeak) {
+      await _voice.speak(greeting, character: activeCharacter, locale: settings.voiceLocale);
+    }
+  }
+
+  Future<void> addCustomCharacter(CharacterPersona persona) async {
+    customCharacters.add(persona);
+    await _storage.saveCustomCharacters(customCharacters);
+    await selectCharacter(persona.id);
+  }
+
+  Future<void> deleteCustomCharacter(String id) async {
+    customCharacters.removeWhere((c) => c.id == id);
+    if (settings.selectedCharacterId == id) {
+      settings = settings.copyWith(selectedCharacterId: CharacterPersona.defaults.first.id);
+      await _storage.saveSettings(settings);
+    }
+    await _storage.saveCustomCharacters(customCharacters);
+    notifyListeners();
+  }
+
+  // Settings & API Key
+  Future<void> updateSettings(AppSettings updated) async {
+    settings = updated;
+    await _storage.saveSettings(settings);
+    notifyListeners();
+  }
+
+  Future<void> saveGeminiApiKey(String key) async {
+    geminiApiKey = key.trim();
+    await _storage.saveGeminiApiKey(geminiApiKey);
+    notifyListeners();
+  }
+
+  Future<(bool, String)> testGeminiConnection() {
+    return _gemini.testConnection(
+      apiKey: geminiApiKey,
+      model: settings.geminiModel,
+    );
+  }
+
+  // Supabase optional cloud sync
+  Future<CloudSyncResult> pushToCloud() async {
+    isSyncing = true;
+    notifyListeners();
+    final res = await _cloud.push(
+      settings: settings,
+      memories: memories,
+      tasks: tasks,
+    );
+    isSyncing = false;
+    notifyListeners();
+    return res;
+  }
+
+  Future<CloudSyncResult> pullFromCloud() async {
+    isSyncing = true;
+    notifyListeners();
+    final (res, remoteMemories, remoteTasks) = await _cloud.pull(settings: settings);
+    if (remoteMemories != null) {
+      memories = remoteMemories;
+      await _storage.saveMemories(memories);
+    }
+    if (remoteTasks != null) {
+      tasks = remoteTasks;
+      await _storage.saveTasks(tasks);
+    }
+    isSyncing = false;
+    notifyListeners();
+    return res;
+  }
+
+  // External Quick Skills
+  Future<void> openWebSearch(String query) async {
+    final uri = Uri.parse('https://www.google.com/search?q=${Uri.encodeComponent(query)}');
+    await _launch(uri);
+  }
+
+  Future<void> openYouTubeSearch(String query) async {
+    final uri = Uri.parse('https://www.youtube.com/results?search_query=${Uri.encodeComponent(query)}');
+    await _launch(uri);
+  }
+
+  Future<void> openMaps(String query) async {
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(query)}');
+    await _launch(uri);
+  }
+
+  Future<void> openDialer(String number) async {
+    final uri = Uri.parse('tel:${number.trim()}');
+    await _launch(uri);
+  }
+
+  Future<void> openUrl(String url) async {
+    await _launch(Uri.parse(url));
+  }
+
+  Future<void> _launch(Uri uri) async {
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  void clearStatusBanner() {
+    statusBanner = null;
+    notifyListeners();
+  }
+
+  String _newId() => '${DateTime.now().microsecondsSinceEpoch}_${messages.length}_${memories.length}';
+
+  @override
+  void dispose() {
+    _voice.dispose();
+    super.dispose();
+  }
+}

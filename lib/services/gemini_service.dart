@@ -1,0 +1,496 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../models/models.dart';
+
+class GeminiMemoryDraft {
+  const GeminiMemoryDraft({required this.text, required this.category});
+  final String text;
+  final MemoryCategory category;
+}
+
+class GeminiTaskDraft {
+  const GeminiTaskDraft({required this.title, this.dueLabel});
+  final String title;
+  final String? dueLabel;
+}
+
+class GeminiTurnResult {
+  const GeminiTurnResult({
+    required this.reply,
+    required this.mood,
+    this.newMemories = const [],
+    this.newTasks = const [],
+    this.searchQuery,
+    this.usedDemoMode = false,
+  });
+
+  final String reply;
+  final AssistantMood mood;
+  final List<GeminiMemoryDraft> newMemories;
+  final List<GeminiTaskDraft> newTasks;
+  final String? searchQuery;
+  final bool usedDemoMode;
+}
+
+class GeminiService {
+  Future<GeminiTurnResult> respond({
+    required String apiKey,
+    required String model,
+    required CharacterPersona character,
+    required String userName,
+    required List<ChatMessage> history,
+    required String userMessage,
+    required List<MemoryItem> memories,
+    required List<TaskItem> pendingTasks,
+    required DeviceAwarenessSnapshot awareness,
+    String? imageBase64,
+    String imageMimeType = 'image/jpeg',
+  }) async {
+    final cleanKey = apiKey.trim();
+    if (cleanKey.isEmpty) {
+      return _demoResponse(
+        character: character,
+        userName: userName,
+        userMessage: userMessage,
+        memories: memories,
+        pendingTasks: pendingTasks,
+        awareness: awareness,
+        hasImage: imageBase64 != null && imageBase64.isNotEmpty,
+      );
+    }
+
+    final cleanModel = model.trim().isEmpty ? 'gemini-3.5-flash-lite' : model.trim();
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$cleanKey',
+    );
+
+    final systemPrompt = _buildSystemPrompt(
+      character: character,
+      userName: userName,
+      memories: memories,
+      pendingTasks: pendingTasks,
+      awareness: awareness,
+    );
+
+    // Build clean alternating conversation history ending with user turn
+    final contents = <Map<String, dynamic>>[];
+    final recent = history.length > 14 ? history.sublist(history.length - 14) : history;
+    for (final msg in recent) {
+      if (msg.text.trim().isEmpty) continue;
+      final role = msg.isUser ? 'user' : 'model';
+      if (contents.isNotEmpty && contents.last['role'] == role) {
+        final parts = contents.last['parts'] as List<dynamic>;
+        parts.add({'text': msg.text});
+      } else {
+        contents.add({
+          'role': role,
+          'parts': [
+            {'text': msg.text},
+          ],
+        });
+      }
+    }
+
+    final userParts = <Map<String, dynamic>>[];
+    if (imageBase64 != null && imageBase64.isNotEmpty) {
+      userParts.add({
+        'inlineData': {
+          'mimeType': imageMimeType,
+          'data': imageBase64,
+        },
+      });
+    }
+    userParts.add({
+      'text': userMessage.trim().isEmpty
+          ? 'এই ছবিটা দেখে আমাকে বাংলায় বলো এতে কী দেখছো।'
+          : userMessage.trim(),
+    });
+
+    if (contents.isNotEmpty && contents.last['role'] == 'user') {
+      final parts = contents.last['parts'] as List<dynamic>;
+      parts.addAll(userParts);
+    } else {
+      contents.add({
+        'role': 'user',
+        'parts': userParts,
+      });
+    }
+
+    // Safety guard: API requests must start with user and end with user
+    while (contents.isNotEmpty && contents.first['role'] != 'user') {
+      contents.removeAt(0);
+    }
+
+    final body = {
+      'systemInstruction': {
+        'parts': [
+          {'text': systemPrompt},
+        ],
+      },
+      'contents': contents,
+      'generationConfig': {
+        'temperature': 0.85,
+        'maxOutputTokens': 1024,
+        'responseMimeType': 'application/json',
+      },
+    };
+
+    try {
+      final resp = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (resp.statusCode != 200) {
+        String errMsg = 'HTTP ${resp.statusCode}';
+        try {
+          final parsedErr = jsonDecode(resp.body) as Map<String, dynamic>;
+          errMsg = (parsedErr['error']?['message'] as String?) ?? errMsg;
+        } catch (_) {}
+        return GeminiTurnResult(
+          reply: 'Gemini API-তে সমস্যা হয়েছে ($errMsg)। Settings-এ গিয়ে API Key বা মডেল নাম চেক করো।',
+          mood: AssistantMood.worried,
+        );
+      }
+
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final candidates = data['candidates'] as List<dynamic>? ?? [];
+      if (candidates.isEmpty) {
+        return const GeminiTurnResult(
+          reply: 'উত্তর তৈরি করতে পারিনি—আবার একটু অন্যভাবে বলবে?',
+          mood: AssistantMood.curious,
+        );
+      }
+      final parts = (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
+      final rawText = parts
+          .whereType<Map<String, dynamic>>()
+          .map((p) => p['text'] as String? ?? '')
+          .join()
+          .trim();
+
+      return _parseStructuredReply(rawText);
+    } catch (e) {
+      return GeminiTurnResult(
+        reply: 'ইন্টারনেট বা API কানেকশনে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করো।',
+        mood: AssistantMood.worried,
+      );
+    }
+  }
+
+  Future<(bool, String)> testConnection({
+    required String apiKey,
+    required String model,
+  }) async {
+    final cleanKey = apiKey.trim();
+    if (cleanKey.isEmpty) {
+      return (false, 'আগে Gemini API Key লিখুন।');
+    }
+    final cleanModel = model.trim().isEmpty ? 'gemini-3.5-flash-lite' : model.trim();
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$cleanKey',
+    );
+    try {
+      final resp = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'role': 'user',
+                  'parts': [
+                    {'text': 'Reply with OK in Bengali.'},
+                  ],
+                },
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode == 200) {
+        return (true, 'কানেকশন সফল! "$cleanModel" কাজ করছে।');
+      }
+      String detail = 'HTTP ${resp.statusCode}';
+      try {
+        final json = jsonDecode(resp.body) as Map<String, dynamic>;
+        detail = (json['error']?['message'] as String?) ?? detail;
+      } catch (_) {}
+      return (false, 'ব্যর্থ: $detail');
+    } catch (e) {
+      return (false, 'নেটওয়ার্ক ত্রুটি: $e');
+    }
+  }
+
+  String _buildSystemPrompt({
+    required CharacterPersona character,
+    required String userName,
+    required List<MemoryItem> memories,
+    required List<TaskItem> pendingTasks,
+    required DeviceAwarenessSnapshot awareness,
+  }) {
+    final memoryLines = memories.isEmpty
+        ? 'No saved memories yet.'
+        : memories
+            .take(30)
+            .map((m) => '- [${m.category.name}] ${m.text}')
+            .join('\n');
+
+    final taskLines = pendingTasks.isEmpty
+        ? 'No pending tasks.'
+        : pendingTasks.take(15).map((t) => '- ${t.title}${t.dueLabel != null ? " (${t.dueLabel})" : ""}').join('\n');
+
+    final batteryInfo = awareness.batteryLevel >= 0
+        ? '${awareness.batteryLevel}% (${awareness.isCharging ? "charging" : "not charging"})'
+        : 'unknown';
+
+    return '''
+${character.systemStyle}
+
+USER PROFILE:
+- Name: $userName
+- Current local time: ${awareness.timeLabelBn} (${awareness.periodBn})
+- Phone battery: $batteryInfo
+- Late night flag: ${awareness.isLateNight}
+- Low battery flag: ${awareness.isLowBattery}
+
+SAVED MEMORIES ABOUT USER:
+$memoryLines
+
+PENDING TO-DO TASKS:
+$taskLines
+
+LANGUAGE RULES:
+- Default language is natural conversational Bengali (বাংলা লিপিতে), lightly mixed with everyday English words where natural (e.g. "battery", "task", "charger", "remind", "plan").
+- Keep replies concise (1–4 sentences) so they sound awesome when spoken aloud via TTS.
+
+OUTPUT FORMAT (STRICT JSON ONLY):
+Return a single JSON object with these keys:
+{
+  "reply": "Your spoken response to the user in Bangla + light English mix",
+  "mood": "one of: calm | happy | caring | curious | worried",
+  "new_memories": [{"text": "short durable fact in Bangla/English", "category": "user|habit|people|preference|event"}],
+  "new_tasks": [{"title": "actionable task", "dueLabel": "optional time/day label or null"}],
+  "search_query": "optional short web search query ONLY if user explicitly asks to search Google/web, else null"
+}
+Do not include new_memories unless the user actually shared a new personal fact, habit, person, preference, or event.
+Do not include new_tasks unless the user asked to add/remind a task or plan something actionable.
+''';
+  }
+
+  GeminiTurnResult _parseStructuredReply(String rawText) {
+    final cleaned = rawText
+        .replaceAll(RegExp(r'^```json\s*', multiLine: true), '')
+        .replaceAll(RegExp(r'^```\s*', multiLine: true), '')
+        .replaceAll(RegExp(r'```$', multiLine: true), '')
+        .trim();
+
+    try {
+      final json = jsonDecode(cleaned) as Map<String, dynamic>;
+      final reply = (json['reply'] as String?)?.trim() ?? '';
+      final mood = AssistantMoodX.fromString(json['mood'] as String?);
+      final newMemories = <GeminiMemoryDraft>[];
+      final rawMemories = json['new_memories'];
+      if (rawMemories is List) {
+        for (final item in rawMemories) {
+          if (item is Map<String, dynamic>) {
+            final text = (item['text'] as String?)?.trim() ?? '';
+            if (text.isNotEmpty) {
+              newMemories.add(GeminiMemoryDraft(
+                text: text,
+                category: MemoryCategoryX.fromString(item['category'] as String?),
+              ));
+            }
+          }
+        }
+      }
+      final newTasks = <GeminiTaskDraft>[];
+      final rawTasks = json['new_tasks'];
+      if (rawTasks is List) {
+        for (final item in rawTasks) {
+          if (item is Map<String, dynamic>) {
+            final title = (item['title'] as String?)?.trim() ?? '';
+            if (title.isNotEmpty) {
+              newTasks.add(GeminiTaskDraft(
+                title: title,
+                dueLabel: (item['dueLabel'] as String?)?.trim(),
+              ));
+            }
+          }
+        }
+      }
+      final searchQuery = (json['search_query'] as String?)?.trim();
+      return GeminiTurnResult(
+        reply: reply.isEmpty ? rawText : reply,
+        mood: mood,
+        newMemories: newMemories,
+        newTasks: newTasks,
+        searchQuery: (searchQuery != null && searchQuery.isNotEmpty) ? searchQuery : null,
+      );
+    } catch (_) {
+      return GeminiTurnResult(
+        reply: cleaned.isEmpty ? 'আমি শুনছি—আবার বলো তো!' : cleaned,
+        mood: AssistantMood.calm,
+      );
+    }
+  }
+
+  GeminiTurnResult _demoResponse({
+    required CharacterPersona character,
+    required String userName,
+    required String userMessage,
+    required List<MemoryItem> memories,
+    required List<TaskItem> pendingTasks,
+    required DeviceAwarenessSnapshot awareness,
+    required bool hasImage,
+  }) {
+    final lower = userMessage.toLowerCase();
+    final newMemories = <GeminiMemoryDraft>[];
+    final newTasks = <GeminiTaskDraft>[];
+    String? searchQuery;
+
+    if (hasImage) {
+      return GeminiTurnResult(
+        reply:
+            'ছবিটা পেয়েছি! Settings-এ তোমার Gemini API Key বসালে আমি ছবিটা সত্যিই দেখে বিস্তারিত বলতে পারব।',
+        mood: AssistantMood.curious,
+        usedDemoMode: true,
+      );
+    }
+
+    // Simple local memory extraction for demo mode
+    if (lower.contains('আমার নাম') || lower.contains('my name is')) {
+      final clean = userMessage.trim();
+      newMemories.add(GeminiMemoryDraft(text: clean, category: MemoryCategory.user));
+      return GeminiTurnResult(
+        reply: 'মনে রাখলাম! তোমার কথা আমার Memory ট্যাবে সেভ করে রেখেছি।',
+        mood: AssistantMood.happy,
+        newMemories: newMemories,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('ভালোবাসি') ||
+        lower.contains('পছন্দ') ||
+        lower.contains('i like') ||
+        lower.contains('i love')) {
+      newMemories.add(GeminiMemoryDraft(
+        text: userMessage.trim(),
+        category: MemoryCategory.preference,
+      ));
+      return GeminiTurnResult(
+        reply: 'দারুণ! এটা আমার মনে থাকবে—Memory-তে যোগ করে নিলাম।',
+        mood: AssistantMood.caring,
+        newMemories: newMemories,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('রিমাইন্ড') ||
+        lower.contains('কাজ যোগ') ||
+        lower.contains('todo') ||
+        lower.contains('task') ||
+        lower.contains('মনে করিয়ে')) {
+      final cleaned = userMessage
+          .replaceAll(RegExp(r'(রিমাইন্ডার|রিমাইন্ড|কাজ যোগ করো|মনে করিয়ে দিও|add task|todo)', caseSensitive: false), '')
+          .trim();
+      final title = cleaned.isEmpty ? userMessage.trim() : cleaned;
+      newTasks.add(GeminiTaskDraft(title: title, dueLabel: 'আজকে'));
+      return GeminiTurnResult(
+        reply: 'ঠিক আছে $userName! "$title" তোমার Skills ট্যাবের To-Do লিস্টে যোগ করে দিয়েছি।',
+        mood: AssistantMood.happy,
+        newTasks: newTasks,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('search') || lower.contains('সার্চ') || lower.contains('গুগল')) {
+      searchQuery = userMessage
+          .replaceAll(RegExp(r'(search|সার্চ করো|সার্চ|গুগল)', caseSensitive: false), '')
+          .trim();
+      if (searchQuery.isEmpty) searchQuery = userMessage;
+      return GeminiTurnResult(
+        reply: '"$searchQuery" নিয়ে ওয়েব সার্চ খুলে দিচ্ছি!',
+        mood: AssistantMood.curious,
+        searchQuery: searchQuery,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('ব্যাটারি') || lower.contains('battery') || lower.contains('চার্জ')) {
+      if (awareness.batteryLevel >= 0) {
+        final msg = awareness.isLowBattery
+            ? 'ব্যাটারি মাত্র ${awareness.batteryLevel}%! চার্জার লাগাও না হলে আমি অফ হয়ে যাব!'
+            : 'এখন তোমার ফোনের ব্যাটারি ${awareness.batteryLevel}%${awareness.isCharging ? " (চার্জ হচ্ছে)" : ""}। একদম ঠিক আছে!';
+        return GeminiTurnResult(
+          reply: msg,
+          mood: awareness.isLowBattery ? AssistantMood.worried : AssistantMood.calm,
+          usedDemoMode: true,
+        );
+      }
+      return const GeminiTurnResult(
+        reply: 'এই ডিভাইসে ব্যাটারি পার্সেন্টেজ রিড করা যাচ্ছে না, তবে Android ফোনে রিয়েল-টাইম দেখাবে।',
+        mood: AssistantMood.curious,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('ঘুম') || lower.contains('sleep') || lower.contains('রাত') || awareness.isLateNight) {
+      return GeminiTurnResult(
+        reply:
+            'এখন ${awareness.periodBn} (${awareness.timeLabelBn}), $userName। বেশি রাত জেগো না—একটু চোখ বন্ধ করে রেস্ট নাও, আমি এখানেই আছি।',
+        mood: AssistantMood.caring,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('মন খারাপ') || lower.contains('sad') || lower.contains('ক্লান্ত') || lower.contains('tired')) {
+      return GeminiTurnResult(
+        reply:
+            'আরে $userName, মন খারাপ করে থেকো না। আমি আছি তোমার সাথে—এক গ্লাস পানি খাও, আর চাইলে আমাকে বলো কী হয়েছে।',
+        mood: AssistantMood.caring,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('মেমোরি') || lower.contains('মনে আছে') || lower.contains('memory')) {
+      if (memories.isEmpty) {
+        return const GeminiTurnResult(
+          reply: 'এখনো তেমন কিছু সেভ করা নেই। তোমার নাম, পছন্দ বা অভ্যাসের কথা বলো—আমি সব মনে রাখব!',
+          mood: AssistantMood.curious,
+          usedDemoMode: true,
+        );
+      }
+      return GeminiTurnResult(
+        reply: 'আমার কাছে তোমার ${memories.length} টা মেমোরি সেভ আছে। যেমন: "${memories.first.text}"।',
+        mood: AssistantMood.happy,
+        usedDemoMode: true,
+      );
+    }
+
+    if (lower.contains('হাই') || lower.contains('হ্যালো') || lower.contains('hi') || lower.contains('hello')) {
+      return GeminiTurnResult(
+        reply: character.greetingBn,
+        mood: AssistantMood.happy,
+        usedDemoMode: true,
+      );
+    }
+
+    if (character.id == 'jarvis') {
+      return GeminiTurnResult(
+        reply:
+            'ডেমো মোডে আছি, $userName। আপনার ${pendingTasks.length} টি পেন্ডিং কাজ আছে। ফুল Gemini ব্রেইন অ্যাক্টিভ করতে Settings-এ API Key যোগ করুন।',
+        mood: AssistantMood.curious,
+        usedDemoMode: true,
+      );
+    }
+
+    return GeminiTurnResult(
+      reply:
+          'আমি শুনছি $userName! এখন ডেমো মোডে আছি—Settings-এ তোমার ফ্রি Gemini API Key বসালে আমি বাংলা+ইংরেজিতে যেকোনো প্রশ্নের একদম ন্যাচারাল উত্তর দিতে পারব।',
+      mood: AssistantMood.calm,
+      usedDemoMode: true,
+    );
+  }
+}

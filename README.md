@@ -1,0 +1,42 @@
+# Sathi AI (সাথী AI) — Android Companion App
+
+`@Stonic_AI`-এর আদলে তৈরি একটি **Flutter Android AI অ্যাসিস্ট্যান্ট** (ডিফল্ট বাংলা + ইংরেজি মিক্স, Gemini API এবং লোকাল-ফার্স্ট + অপশনাল Supabase ক্লাউড সিঙ্ক)।
+
+## মূল ফিচারসমূহ
+- **অ্যানিমেটেড Sathi Orb (`VOICE`):** মুড, ভয়েস ইনপুট ও স্পিকিং সাউন্ড লেভেল অনুযায়ী গ্লোয়িং অ্যানিমেশন।
+- **বাংলা + ইংরেজি ভয়েস চ্যাট:** `speech_to_text` (`bn_BD` / `bn_IN` / `en_US`) এবং ক্যারেক্টার-টিউনড `flutter_tts`।
+- **পারসিস্টেন্ট মেমোরি (`MEMORY`):** কথোপকথন থেকে নাম, অভ্যাস, পছন্দ, পরিবার ও ঘটনা নিজেই সেভ করে রাখে।
+- **স্কিলস ও অ্যাওয়্যারনেস (`SKILLS`):**
+  - আসল Android ব্যাটারি ও সময় সচেতনতা (লো-ব্যাটারি/গভীর রাতের কেয়ার চেক-ইন)
+  - টু-ডু / রিমাইন্ডার লিস্ট
+  - ক্যামেরা / গ্যালারি ভিশন (Gemini Multimodal)
+  - Google সার্চ, YouTube সার্চ, Maps এবং কুইক ডায়াল
+- **ক্যারেক্টার ও পার্সোনালিটি (`PERSONA`):** **সাথী (Sathi)**, **জারভিস (Jarvis)**, **বন্ধু (Bondhu)** এবং কাস্টম ক্যারেক্টার তৈরি করার সুবিধা।
+- **সেটিংস ও ক্লাউড সিঙ্ক (`SETTING`):**
+  - Gemini API Key (Google AI Studio থেকে ফ্রি Key বসিয়ে টেস্ট করা যায়; Key ছাড়াও স্মার্ট ডেমো মোডে চলে)
+  - ডিফল্ট মডেল: `gemini-3.5-flash-lite` (প্রেসেট: `gemini-3.8-flash`, `gemini-helium`, `gemini-2.5-flash-lite`)
+  - অপশনাল **Supabase** ব্যাকআপ/রিস্টোর (অ্যাপের ভেতর থেকেই SQL কপি করা যায়)
+
+## Supabase Cloud Sync (অপশনাল)
+Supabase SQL Editor-এ নিচের SQL চালিয়ে Project URL ও Anon Key অ্যাপের `SETTING` ট্যাবে বসান:
+
+```sql
+create table if not exists public.sathi_sync (
+  user_id text primary key,
+  memories jsonb default '[]'::jsonb,
+  tasks jsonb default '[]'::jsonb,
+  updated_at timestamptz default now()
+);
+alter table public.sathi_sync enable row level security;
+create policy "Allow anon personal sync" on public.sathi_sync
+  for all using (true) with check (true);
+```
+
+## বিল্ড ও রান
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+```
+*(চাইলে বিল্ডের সময় `--dart-define=GEMINI_API_KEY=YOUR_KEY` পাস করতে পারেন।)*
