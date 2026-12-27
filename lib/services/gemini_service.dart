@@ -15,12 +15,28 @@ class GeminiTaskDraft {
   final String? dueLabel;
 }
 
+class GeminiExpenseDraft {
+  const GeminiExpenseDraft({
+    required this.title,
+    required this.amount,
+    this.category = 'সাধারণ',
+    this.isIncome = false,
+  });
+
+  final String title;
+  final double amount;
+  final String category;
+  final bool isIncome;
+}
+
 class GeminiTurnResult {
   const GeminiTurnResult({
     required this.reply,
     required this.mood,
+    this.userTranscript,
     this.newMemories = const [],
     this.newTasks = const [],
+    this.newExpenses = const [],
     this.searchQuery,
     this.action,
     this.usedDemoMode = false,
@@ -28,8 +44,10 @@ class GeminiTurnResult {
 
   final String reply;
   final AssistantMood mood;
+  final String? userTranscript;
   final List<GeminiMemoryDraft> newMemories;
   final List<GeminiTaskDraft> newTasks;
+  final List<GeminiExpenseDraft> newExpenses;
   final String? searchQuery;
   final DeviceActionDraft? action;
   final bool usedDemoMode;
@@ -48,6 +66,8 @@ class GeminiService {
     required DeviceAwarenessSnapshot awareness,
     String? imageBase64,
     String imageMimeType = 'image/jpeg',
+    String? audioBase64,
+    String audioMimeType = 'audio/mp4',
   }) async {
     final cleanKey = apiKey.trim();
     if (cleanKey.isEmpty) {
@@ -100,10 +120,20 @@ class GeminiService {
         },
       });
     }
+    if (audioBase64 != null && audioBase64.isNotEmpty) {
+      userParts.add({
+        'inlineData': {
+          'mimeType': audioMimeType,
+          'data': audioBase64,
+        },
+      });
+    }
     userParts.add({
-      'text': userMessage.trim().isEmpty
-          ? 'এই ছবিটা দেখে আমাকে বাংলায় বলো এতে কী দেখছো।'
-          : userMessage.trim(),
+      'text': userMessage.trim().isNotEmpty
+          ? userMessage.trim()
+          : (audioBase64 != null && audioBase64.isNotEmpty
+              ? 'ইউজার এই অডিওতে বাংলা বা ইংরেজিতে যা বলেছেন তা শুনে স্বাভাবিক বাংলা+ইংরেজিতে উত্তর দাও এবং "user_transcript"-এ ঠিক যা বলা হয়েছে তা লেখো।'
+              : 'এই ছবিটা দেখে আমাকে বাংলায় বলো এতে কী দেখছো।'),
     });
 
     if (contents.isNotEmpty && contents.last['role'] == 'user') {
@@ -297,27 +327,33 @@ LANGUAGE & BEHAVIOR RULES:
 - Default language is natural conversational Bengali (বাংলা লিপিতে), lightly mixed with everyday English words where natural (e.g. "battery", "task", "charger", "remind", "plan").
 - Write replies like real spoken human dialogue (e.g. "হুম...", "শোনো না...", natural punctuation and warm pauses, short 1–3 sentences) so Gemini Neural TTS sounds emotional and lifelike—never formal, robotic, or bullet-heavy.
 - Do NOT repeatedly mention the phone's battery level in unrelated replies! Only mention battery when the user asks about battery/charge OR when Low battery flag is true (<= 15% and not charging).
-- YOU HAVE REAL ANDROID PHONE CONTROL! When the user asks to open camera, gallery, settings, wifi, flashlight/torch, set alarm, set timer, open an installed app (YouTube, WhatsApp, Facebook, Chrome, Instagram, Maps, bKash, Nagad, Calculator, etc.), call a number, search YouTube/Maps/Google—ACTUALLY return the matching "action" object AND confirm warmly in your reply (NEVER say "I cannot open camera directly"!).
+- YOU HAVE REAL ANDROID PHONE CONTROL! When the user asks to open camera, gallery, settings, display/brightness, wifi, flashlight/torch, volume up/down/mute/unmute/set%, pause/play/next/previous music, set alarm, set timer, open an installed app (YouTube, WhatsApp, Facebook, Chrome, Instagram, Maps, bKash, Nagad, Calculator, etc.), call a number, search YouTube/Maps/Google—ACTUALLY return the matching "action" object AND confirm warmly in your reply (NEVER say "I cannot open camera directly"!).
+- EXPENSE & INCOME TRACKING: Whenever the user mentions spending or earning money (e.g. "আজকে ১৫০ টাকা রিকশা", "300 tk lunch", "৫০০ টাকা আয়"), extract it into "new_expenses" (with BDT amount as number, short Bangla/English title, category like খাবার/যাতায়াত/কেনাকাটা/বিল/আয়/সাধারণ, and isIncome true/false).
+- If the user sent AUDIO, transcribe their exact spoken words (Bangla/English mix) into "user_transcript".
 
 OUTPUT FORMAT (STRICT JSON ONLY):
 Return a single JSON object with these keys:
 {
+  "user_transcript": "exact words spoken if audio was sent, else null",
   "reply": "Your spoken response to the user in Bangla + light English mix",
   "mood": "one of: calm | happy | caring | curious | worried",
   "new_memories": [{"text": "short durable fact in Bangla/English", "category": "user|habit|people|preference|event"}],
   "new_tasks": [{"title": "actionable task", "dueLabel": "optional time/day label or null"}],
+  "new_expenses": [{"title": "short label", "amount": 150, "category": "খাবার|যাতায়াত|কেনাকাটা|বিল|আয়|সাধারণ", "isIncome": false}],
   "search_query": "optional short web search query ONLY if user explicitly asks to search Google/web, else null",
   "action": {
-    "type": "open_camera | open_gallery | open_app | set_alarm | set_timer | torch_on | torch_off | open_settings | open_wifi | dial | maps | youtube | web_search",
+    "type": "open_camera | open_gallery | open_app | set_alarm | set_timer | torch_on | torch_off | open_settings | open_display | open_wifi | volume_up | volume_down | volume_mute | volume_unmute | volume_set | media_pause | media_play | media_next | media_prev | dial | maps | youtube | web_search",
     "target": "app name / phone number / query / alarm label or null",
     "hour": 7,
     "minute": 30,
     "seconds": 300
   }
 }
+For volume_set put the percentage (0-100) inside "seconds".
 Set "action" to null if no phone action was requested.
 Do not include new_memories unless the user actually shared a new personal fact, habit, person, preference, or event.
 Do not include new_tasks unless the user asked to add/remind a task or plan something actionable.
+Do not include new_expenses unless the user actually mentioned a spent/earned money amount.
 ''';
   }
 
@@ -331,6 +367,7 @@ Do not include new_tasks unless the user asked to add/remind a task or plan some
     try {
       final json = jsonDecode(cleaned) as Map<String, dynamic>;
       final reply = (json['reply'] as String?)?.trim() ?? '';
+      final userTranscript = (json['user_transcript'] as String?)?.trim();
       final mood = AssistantMoodX.fromString(json['mood'] as String?);
       final newMemories = <GeminiMemoryDraft>[];
       final rawMemories = json['new_memories'];
@@ -362,13 +399,37 @@ Do not include new_tasks unless the user asked to add/remind a task or plan some
           }
         }
       }
+      final newExpenses = <GeminiExpenseDraft>[];
+      final rawExpenses = json['new_expenses'];
+      if (rawExpenses is List) {
+        for (final item in rawExpenses) {
+          if (item is Map<String, dynamic>) {
+            final title = (item['title'] as String?)?.trim() ?? '';
+            final amount = (item['amount'] as num?)?.toDouble() ?? 0.0;
+            if (amount > 0) {
+              newExpenses.add(GeminiExpenseDraft(
+                title: title.isEmpty ? 'খরচ' : title,
+                amount: amount,
+                category: (item['category'] as String?)?.trim().isNotEmpty == true
+                    ? (item['category'] as String).trim()
+                    : 'সাধারণ',
+                isIncome: item['isIncome'] as bool? ?? false,
+              ));
+            }
+          }
+        }
+      }
       final searchQuery = (json['search_query'] as String?)?.trim();
       final action = DeviceActionDraft.fromJson(json['action']);
       return GeminiTurnResult(
         reply: reply.isEmpty ? rawText : reply,
         mood: mood,
+        userTranscript: (userTranscript != null && userTranscript.isNotEmpty && userTranscript != 'null')
+            ? userTranscript
+            : null,
         newMemories: newMemories,
         newTasks: newTasks,
+        newExpenses: newExpenses,
         searchQuery: (searchQuery != null && searchQuery.isNotEmpty) ? searchQuery : null,
         action: action,
       );
@@ -392,6 +453,7 @@ Do not include new_tasks unless the user asked to add/remind a task or plan some
     final lower = userMessage.toLowerCase();
     final newMemories = <GeminiMemoryDraft>[];
     final newTasks = <GeminiTaskDraft>[];
+    final newExpenses = <GeminiExpenseDraft>[];
     String? searchQuery;
 
     if (hasImage) {
@@ -409,9 +471,19 @@ Do not include new_tasks unless the user asked to add/remind a task or plan some
         'open_camera' => 'ঠিক আছে $userName, ক্যামেরা খুলে দিচ্ছি!',
         'open_gallery' => 'গ্যালারি খুলে দিচ্ছি!',
         'open_settings' => 'ফোনের Settings খুলে দিচ্ছি!',
+        'open_display' => 'Display ও ব্রাইটনেস সেটিংস খুলে দিচ্ছি!',
         'open_wifi' => 'ইন্টারনেট প্যানেল খুলে দিচ্ছি!',
         'torch_on' => 'টর্চ জ্বালিয়ে দিলাম!',
         'torch_off' => 'টর্চ বন্ধ করে দিলাম!',
+        'volume_up' => 'ভলিউম একটু বাড়িয়ে দিলাম!',
+        'volume_down' => 'ভলিউম একটু কমিয়ে দিলাম!',
+        'volume_mute' => 'সাউন্ড মিউট করে দিলাম!',
+        'volume_unmute' => 'সাউন্ড আবার চালু করে দিলাম!',
+        'volume_set' => 'ভলিউম ${localAction.seconds ?? 50}% করে দিলাম!',
+        'media_pause' => 'গান বা ভিডিও পজ করে দিলাম!',
+        'media_play' => 'গান বা ভিডিও আবার চালু করছি!',
+        'media_next' => 'পরের ট্র্যাকে যাচ্ছি!',
+        'media_prev' => 'আগের ট্র্যাকে ফিরছি!',
         'open_app' => '${localAction.target ?? "অ্যাপ"} খুলে দিচ্ছি!',
         'dial' => '${localAction.target ?? "নম্বর"} ডায়াল করছি!',
         _ => 'ঠিক আছে, কাজটা করে দিচ্ছি!',
@@ -422,6 +494,53 @@ Do not include new_tasks unless the user asked to add/remind a task or plan some
         action: localAction,
         usedDemoMode: true,
       );
+    }
+
+    // Simple local BDT expense/income extraction for demo mode
+    final normalizedDigits = userMessage
+        .replaceAll('০', '0')
+        .replaceAll('১', '1')
+        .replaceAll('২', '2')
+        .replaceAll('৩', '3')
+        .replaceAll('৪', '4')
+        .replaceAll('৫', '5')
+        .replaceAll('৬', '6')
+        .replaceAll('৭', '7')
+        .replaceAll('৮', '8')
+        .replaceAll('৯', '9');
+    final expenseMatch = RegExp(
+      r'(\d+(?:\.\d+)?)\s*(?:টাকা|tk|taka|bdt|৳)',
+      caseSensitive: false,
+    ).firstMatch(normalizedDigits);
+    if (expenseMatch != null) {
+      final amount = double.tryParse(expenseMatch.group(1) ?? '') ?? 0;
+      if (amount > 0) {
+        final isIncome = lower.contains('আয়') ||
+            lower.contains('ইনকাম') ||
+            lower.contains('বেতন') ||
+            lower.contains('income') ||
+            lower.contains('salary') ||
+            lower.contains('পেলাম');
+        final cleanTitle = userMessage
+            .replaceAll(RegExp(r'[০-৯\d]+(?:\.\d+)?\s*(?:টাকা|tk|taka|bdt|৳)', caseSensitive: false), '')
+            .replaceAll(RegExp(r'(আজকে|আজ|খরচ|আয়|দিলাম|কিনলাম|হয়েছে|হলো|পেলাম)', caseSensitive: false), '')
+            .trim();
+        final title = cleanTitle.isEmpty ? (isIncome ? 'আয়' : 'খরচ') : cleanTitle;
+        newExpenses.add(GeminiExpenseDraft(
+          title: title,
+          amount: amount,
+          category: isIncome ? 'আয়' : 'সাধারণ',
+          isIncome: isIncome,
+        ));
+        return GeminiTurnResult(
+          reply: isIncome
+              ? 'দারুণ! ৳${amount.toStringAsFixed(0)} ($title) তোমার আয়ের হিসাবে লিখে রেখেছি।'
+              : 'হিসাব রেখে দিয়েছি! ৳${amount.toStringAsFixed(0)} ($title) Skills ট্যাবের খরচ লিস্টে যোগ হয়েছে।',
+          mood: AssistantMood.happy,
+          newExpenses: newExpenses,
+          usedDemoMode: true,
+        );
+      }
     }
 
     // Simple local memory extraction for demo mode

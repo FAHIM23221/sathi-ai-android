@@ -65,6 +65,127 @@ class SkillsTab extends StatelessWidget {
     );
   }
 
+  void _showAddExpenseDialog(BuildContext context) {
+    final titleCtrl = TextEditingController();
+    final amountCtrl = TextEditingController();
+    String category = 'খাবার';
+    bool isIncome = false;
+    const categories = ['খাবার', 'যাতায়াত', 'কেনাকাটা', 'বিল', 'আয়', 'সাধারণ'];
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF11182C),
+          title: const Text('নতুন আয় / খরচ লিখুন (৳)', style: TextStyle(color: Colors.white)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Center(child: Text('খরচ (−)')),
+                        selected: !isIncome,
+                        selectedColor: const Color(0xFFF43F5E).withValues(alpha: 0.35),
+                        onSelected: (_) => setDialogState(() {
+                          isIncome = false;
+                          if (category == 'আয়') category = 'খাবার';
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Center(child: Text('আয় (+)')),
+                        selected: isIncome,
+                        selectedColor: const Color(0xFF10B981).withValues(alpha: 0.35),
+                        onSelected: (_) => setDialogState(() {
+                          isIncome = true;
+                          category = 'আয়';
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    hintText: 'টাকার পরিমাণ (যেমন: 150)',
+                    hintStyle: const TextStyle(color: Colors.white38),
+                    filled: true,
+                    fillColor: const Color(0xFF1A2440),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: titleCtrl,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    hintText: 'বিবরণ (যেমন: রিকশা / দুপুরের খাবার)',
+                    hintStyle: const TextStyle(color: Colors.white38),
+                    filled: true,
+                    fillColor: const Color(0xFF1A2440),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  dropdownColor: const Color(0xFF1A2440),
+                  style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: const Color(0xFF1A2440),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  items: categories
+                      .map((cat) => DropdownMenuItem(value: cat, child: Text(cat)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDialogState(() => category = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+            FilledButton(
+              onPressed: () {
+                final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
+                if (amount <= 0) return;
+                controller.addExpense(
+                  title: titleCtrl.text,
+                  amount: amount,
+                  category: category,
+                  isIncome: isIncome,
+                );
+                Navigator.pop(ctx);
+              },
+              child: const Text('সেভ করুন'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showPromptLauncher(
     BuildContext context, {
     required String title,
@@ -288,6 +409,14 @@ class SkillsTab extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 22),
+
+          // Expense & Income Tracker (BDT ৳)
+          _ExpenseTrackerCard(
+            controller: c,
+            accent: accent,
+            onAdd: () => _showAddExpenseDialog(context),
           ),
           const SizedBox(height: 22),
 
@@ -535,6 +664,182 @@ class _SkillCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ExpenseTrackerCard extends StatelessWidget {
+  const _ExpenseTrackerCard({
+    required this.controller,
+    required this.accent,
+    required this.onAdd,
+  });
+
+  final AssistantController controller;
+  final Color accent;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final recent = c.expenses.take(5).toList();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF121A30),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('৳', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF34D399))),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'হিসাব ও খরচ ট্র্যাকার',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5),
+                ),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: onAdd,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: const Text('যোগ', style: TextStyle(fontSize: 12.5)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _MoneyStatChip(
+                  label: 'আজকের খরচ',
+                  amount: c.todayExpenseTotal,
+                  color: const Color(0xFFF59E0B),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MoneyStatChip(
+                  label: 'এই মাসের খরচ',
+                  amount: c.monthExpenseTotal,
+                  color: const Color(0xFFF43F5E),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MoneyStatChip(
+                  label: 'এই মাসের আয়',
+                  amount: c.monthIncomeTotal,
+                  color: const Color(0xFF34D399),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (recent.isEmpty)
+            Text(
+              'ভয়েস বা চ্যাটে বলো: "আজকে ১৫০ টাকা রিকশা" অথবা উপরের + যোগ বাটনে চাপো।',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12.5),
+            )
+          else
+            ...recent.map((e) {
+              final amtColor = e.isIncome ? const Color(0xFF34D399) : const Color(0xFFFDA4AF);
+              final prefix = e.isIncome ? '+' : '−';
+              return Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              e.title,
+                              style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              e.category,
+                              style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '$prefix৳${e.amount.toStringAsFixed(0)}',
+                        style: TextStyle(color: amtColor, fontWeight: FontWeight.w700, fontSize: 13.5),
+                      ),
+                      IconButton(
+                        constraints: const BoxConstraints(),
+                        padding: const EdgeInsets.only(left: 8),
+                        onPressed: () => c.deleteExpense(e.id),
+                        icon: const Icon(Icons.delete_outline, color: Colors.white38, size: 18),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoneyStatChip extends StatelessWidget {
+  const _MoneyStatChip({
+    required this.label,
+    required this.amount,
+    required this.color,
+  });
+
+  final String label;
+  final double amount;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 10.5),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '৳${amount.toStringAsFixed(0)}',
+            style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 14),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }

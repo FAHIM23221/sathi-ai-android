@@ -95,4 +95,66 @@ void main() {
     expect(spoken, contains('ফজর'));
     expect(spoken, contains('2'));
   });
+
+  test('DeviceActionService detects display, volume, and media controls in EN and BN', () {
+    final actions = DeviceActionService();
+    expect(actions.detectLocalCommand('brightness settings')?.type, 'open_display');
+    expect(actions.detectLocalCommand('ব্রাইটনেস কমাও')?.type, 'open_display');
+    expect(actions.detectLocalCommand('volume up')?.type, 'volume_up');
+    expect(actions.detectLocalCommand('ভলিউম কমাও')?.type, 'volume_down');
+    expect(actions.detectLocalCommand('mute')?.type, 'volume_mute');
+    expect(actions.detectLocalCommand('আনমিউট')?.type, 'volume_unmute');
+    final setEn = actions.detectLocalCommand('volume 70%');
+    expect(setEn?.type, 'volume_set');
+    expect(setEn?.seconds, 70);
+    final setBn = actions.detectLocalCommand('ভলিউম ৫০%');
+    expect(setBn?.type, 'volume_set');
+    expect(setBn?.seconds, 50);
+    expect(actions.detectLocalCommand('pause music')?.type, 'media_pause');
+    expect(actions.detectLocalCommand('গান চালাও')?.type, 'media_play');
+    expect(actions.detectLocalCommand('পরের গান')?.type, 'media_next');
+    expect(actions.detectLocalCommand('আগের গান')?.type, 'media_prev');
+  });
+
+  test('ExpenseItem serializes cleanly and GeminiService demo extracts BDT expense', () async {
+    final now = DateTime(2026, 12, 27, 14, 30);
+    final item = ExpenseItem(
+      id: 'exp1',
+      title: 'রিকশা ভাড়া',
+      amount: 150,
+      category: 'যাতায়াত',
+      isIncome: false,
+      createdAt: now,
+    );
+    final roundtrip = ExpenseItem.fromJson(item.toJson());
+    expect(roundtrip.id, 'exp1');
+    expect(roundtrip.title, 'রিকশা ভাড়া');
+    expect(roundtrip.amount, 150);
+    expect(roundtrip.category, 'যাতায়াত');
+    expect(roundtrip.isIncome, false);
+    expect(roundtrip.createdAt, now);
+
+    final service = GeminiService();
+    final awareness = DeviceAwarenessSnapshot(
+      batteryLevel: 70,
+      isCharging: false,
+      timeLabelBn: '2:30 PM',
+      periodBn: 'দুপুর',
+      now: now,
+    );
+    final expRes = await service.respond(
+      apiKey: '',
+      model: 'gemini-3.5-flash-lite',
+      character: CharacterPersona.defaults.first,
+      userName: 'ফাহিম',
+      history: const [],
+      userMessage: 'আজকে ১৫০ টাকা রিকশা',
+      memories: const [],
+      pendingTasks: const [],
+      awareness: awareness,
+    );
+    expect(expRes.newExpenses, isNotEmpty);
+    expect(expRes.newExpenses.first.amount, 150);
+    expect(expRes.newExpenses.first.isIncome, false);
+  });
 }

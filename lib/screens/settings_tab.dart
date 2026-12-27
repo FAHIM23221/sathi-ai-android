@@ -229,6 +229,17 @@ class _SettingsTabState extends State<SettingsTab> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              title: const Text('Gemini Native Audio Mic (রিকমেন্ডেড)', style: TextStyle(color: Colors.white)),
+              subtitle: const Text(
+                'Android SpeechRecognizer ছাড়াই সরাসরি অডিও শুনে Banglish বুঝে — কোনো বীপ বা ব্লিঙ্কিং নেই। ১ ট্যাপে শুরু, ১ ট্যাপে পাঠানো (API Key থাকলে অটো চালু)।',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              value: c.settings.useNativeAudioMic,
+              activeThumbColor: accent,
+              onChanged: (v) => c.updateSettings(c.settings.copyWith(useNativeAudioMic: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               title: const Text('অলওয়েজ-অন মাইক্রোফোন (Beta)', style: TextStyle(color: Colors.white)),
               subtitle: const Text(
                 'বন্ধ রাখলে ১-ট্যাপে স্থিরভাবে কথা বলবেন (রিকমেন্ডেড)। চালু করলে Android-এর সীমাবদ্ধতার কারণে মাঝে মাঝে মাইক ইন্ডিকেটর ব্লিঙ্ক করতে পারে।',

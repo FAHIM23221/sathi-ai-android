@@ -9,17 +9,21 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
+import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.Calendar
 
 class MainActivity : FlutterActivity() {
@@ -33,6 +37,8 @@ class MainActivity : FlutterActivity() {
     )
     private var pendingSharedText: String? = null
     private var pendingSharedImageBase64: String? = null
+    private var mediaRecorder: MediaRecorder? = null
+    private var recordingFile: File? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -52,6 +58,9 @@ class MainActivity : FlutterActivity() {
                 }
                 "openSettings" -> {
                     result.success(launchIntent(Intent(Settings.ACTION_SETTINGS)))
+                }
+                "openDisplaySettings" -> {
+                    result.success(launchIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS)))
                 }
                 "openWifiSettings" -> {
                     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -94,6 +103,34 @@ class MainActivity : FlutterActivity() {
                 "setBeepMuted" -> {
                     val mute = call.argument<Boolean>("mute") ?: false
                     result.success(applyBeepMute(mute))
+                }
+                "startAudioRecording" -> {
+                    result.success(startNativeAudioRecording())
+                }
+                "stopAudioRecording" -> {
+                    result.success(stopNativeAudioRecording())
+                }
+                "cancelAudioRecording" -> {
+                    releaseRecorder(deleteFile = true)
+                    result.success(true)
+                }
+                "getRecordingAmplitude" -> {
+                    val norm = try {
+                        val amp = mediaRecorder?.maxAmplitude ?: 0
+                        (amp / 18000.0).coerceIn(0.0, 1.0)
+                    } catch (_: Exception) {
+                        0.0
+                    }
+                    result.success(norm)
+                }
+                "adjustVolume" -> {
+                    val mode = (call.argument<String>("mode") ?: "").lowercase()
+                    val percent = call.argument<Int>("percent")
+                    result.success(handleAdjustVolume(mode, percent))
+                }
+                "mediaControl" -> {
+                    val cmd = (call.argument<String>("command") ?: "").lowercase()
+                    result.success(handleMediaControl(cmd))
                 }
                 "consumeSharedContent" -> {
                     val payload = mapOf(
@@ -246,16 +283,155 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         super.onPause()
+        releaseRecorder(deleteFile = true)
         if (beepMuted) {
             applyBeepMute(false)
         }
     }
 
     override fun onDestroy() {
+        releaseRecorder(deleteFile = true)
         if (beepMuted) {
             applyBeepMute(false)
         }
         super.onDestroy()
+    }
+
+    private fun startNativeAudioRecording(): String {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                902,
+            )
+            return "NEED_PERMISSION"
+        }
+        return try {
+            releaseRecorder(deleteFile = true)
+            val file = File(cacheDir, "sathi_voice_input.m4a")
+            recordingFile = file
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(this)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            recorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(16000)
+                setAudioEncodingBitRate(48000)
+                setAudioChannels(1)
+                setMaxDuration(45000)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+            mediaRecorder = recorder
+            "OK"
+        } catch (e: Exception) {
+            releaseRecorder(deleteFile = true)
+            "ERROR:${e.message ?: "unknown"}"
+        }
+    }
+
+    private fun stopNativeAudioRecording(): String? {
+        val file = recordingFile
+        val recorder = mediaRecorder ?: return null
+        return try {
+            recorder.stop()
+            recorder.release()
+            mediaRecorder = null
+            if (file != null && file.exists() && file.length() > 1000L) {
+                val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+                file.delete()
+                recordingFile = null
+                b64
+            } else {
+                file?.delete()
+                recordingFile = null
+                null
+            }
+        } catch (_: Exception) {
+            releaseRecorder(deleteFile = true)
+            null
+        }
+    }
+
+    private fun releaseRecorder(deleteFile: Boolean) {
+        try {
+            mediaRecorder?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+        if (deleteFile) {
+            try {
+                recordingFile?.delete()
+            } catch (_: Exception) {}
+            recordingFile = null
+        }
+    }
+
+    private fun handleAdjustVolume(mode: String, percent: Int?): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            when (mode) {
+                "up" -> am.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_RAISE,
+                    AudioManager.FLAG_SHOW_UI,
+                )
+                "down" -> am.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_LOWER,
+                    AudioManager.FLAG_SHOW_UI,
+                )
+                "mute" -> am.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_MUTE,
+                    AudioManager.FLAG_SHOW_UI,
+                )
+                "unmute" -> am.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_UNMUTE,
+                    AudioManager.FLAG_SHOW_UI,
+                )
+                "set" -> {
+                    val p = (percent ?: 50).coerceIn(0, 100)
+                    val target = Math.round(maxVol * (p / 100.0)).toInt().coerceIn(0, maxVol)
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+                }
+                else -> return false
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun handleMediaControl(command: String): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val keyCode = when (command) {
+                "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "prev", "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            }
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun applyBeepMute(mute: Boolean): Boolean {

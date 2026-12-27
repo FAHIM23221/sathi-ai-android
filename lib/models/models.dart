@@ -453,11 +453,48 @@ class MoodLogEntry {
       );
 }
 
+class ExpenseItem {
+  const ExpenseItem({
+    required this.id,
+    required this.title,
+    required this.amount,
+    required this.createdAt,
+    this.category = 'সাধারণ',
+    this.isIncome = false,
+  });
+
+  final String id;
+  final String title;
+  final double amount;
+  final String category;
+  final bool isIncome;
+  final DateTime createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'amount': amount,
+        'category': category,
+        'isIncome': isIncome,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory ExpenseItem.fromJson(Map<String, dynamic> json) => ExpenseItem(
+        id: json['id'] as String? ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        title: json['title'] as String? ?? 'খরচ',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+        category: json['category'] as String? ?? 'সাধারণ',
+        isIncome: json['isIncome'] as bool? ?? false,
+        createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
+      );
+}
+
 class AppSettings {
   const AppSettings({
     this.userName = 'বন্ধু',
     this.geminiModel = 'gemini-3.5-flash-lite',
     this.autoSpeak = true,
+    this.useNativeAudioMic = true,
     this.alwaysOnMic = false,
     this.useGeminiNeuralVoice = true,
     this.ttsModel = 'gemini-3.8-flash-lite-tts',
@@ -475,6 +512,7 @@ class AppSettings {
   final String userName;
   final String geminiModel;
   final bool autoSpeak;
+  final bool useNativeAudioMic;
   final bool alwaysOnMic;
   final bool useGeminiNeuralVoice;
   final String ttsModel;
@@ -495,6 +533,7 @@ class AppSettings {
     String? userName,
     String? geminiModel,
     bool? autoSpeak,
+    bool? useNativeAudioMic,
     bool? alwaysOnMic,
     bool? useGeminiNeuralVoice,
     String? ttsModel,
@@ -512,6 +551,7 @@ class AppSettings {
       userName: userName ?? this.userName,
       geminiModel: geminiModel ?? this.geminiModel,
       autoSpeak: autoSpeak ?? this.autoSpeak,
+      useNativeAudioMic: useNativeAudioMic ?? this.useNativeAudioMic,
       alwaysOnMic: alwaysOnMic ?? this.alwaysOnMic,
       useGeminiNeuralVoice: useGeminiNeuralVoice ?? this.useGeminiNeuralVoice,
       ttsModel: ttsModel ?? this.ttsModel,
@@ -532,6 +572,7 @@ class AppSettings {
         'userName': userName,
         'geminiModel': geminiModel,
         'autoSpeak': autoSpeak,
+        'useNativeAudioMic': useNativeAudioMic,
         'handsFreeMicV2': alwaysOnMic,
         'useGeminiNeuralVoice': useGeminiNeuralVoice,
         'ttsModel': ttsModel,
@@ -550,6 +591,7 @@ class AppSettings {
         userName: json['userName'] as String? ?? 'বন্ধু',
         geminiModel: json['geminiModel'] as String? ?? 'gemini-3.5-flash-lite',
         autoSpeak: json['autoSpeak'] as bool? ?? true,
+        useNativeAudioMic: json['useNativeAudioMic'] as bool? ?? true,
         alwaysOnMic: json['handsFreeMicV2'] as bool? ?? false,
         useGeminiNeuralVoice: json['useGeminiNeuralVoice'] as bool? ?? true,
         ttsModel: json['ttsModel'] as String? ?? 'gemini-3.8-flash-lite-tts',

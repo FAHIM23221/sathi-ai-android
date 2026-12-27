@@ -230,4 +230,28 @@ class StorageService {
       AppSettings.encodeList(trimmed, (l) => l.toJson()),
     );
   }
+
+  Future<List<ExpenseItem>> loadExpenses() async {
+    final sp = await _sp;
+    final raw = sp.getString('sathi_expenses_v1');
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(ExpenseItem.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveExpenses(List<ExpenseItem> expenses) async {
+    final sp = await _sp;
+    final trimmed = expenses.length > 200 ? expenses.sublist(0, 200) : expenses;
+    await sp.setString(
+      'sathi_expenses_v1',
+      AppSettings.encodeList(trimmed, (e) => e.toJson()),
+    );
+  }
 }

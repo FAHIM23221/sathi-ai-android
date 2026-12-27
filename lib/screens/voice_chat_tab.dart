@@ -105,7 +105,7 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${c.mood.labelBn} • ${c.hasGeminiKey && c.settings.useGeminiNeuralVoice ? "AI Voice (${c.activeVoiceName})" : (c.hasGeminiKey ? "Gemini Live" : "Demo • System TTS")}${c.isAlwaysOnLiveActive ? " • LIVE" : ""}',
+                      '${c.mood.labelBn} • ${c.hasGeminiKey && c.settings.useGeminiNeuralVoice ? "AI Voice (${c.activeVoiceName})" : (c.hasGeminiKey ? "Gemini Live" : "Demo • System TTS")}${c.isAlwaysOnLiveActive ? " • LIVE" : (c.hasGeminiKey && c.settings.useNativeAudioMic ? " • AI Mic" : "")}',
                       style: TextStyle(
                         fontSize: 12,
                         color: c.isAlwaysOnLiveActive
@@ -194,28 +194,40 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
               ),
               if (c.liveTranscript.isNotEmpty)
                 GestureDetector(
-                  onTap: c.submitPendingTranscriptNow,
+                  onTap: c.isRecordingNativeAudio
+                      ? c.toggleListening
+                      : c.submitPendingTranscriptNow,
                   child: Container(
                     margin: const EdgeInsets.symmetric(horizontal: 20),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                     decoration: BoxDecoration(
-                      color: moodColor.withValues(alpha: 0.16),
+                      color: (c.isRecordingNativeAudio ? const Color(0xFFEF4444) : moodColor)
+                          .withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: moodColor.withValues(alpha: 0.48)),
+                      border: Border.all(
+                        color: (c.isRecordingNativeAudio ? const Color(0xFFFCA5A5) : moodColor)
+                            .withValues(alpha: 0.55),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Flexible(
                           child: Text(
-                            '🎙️ ${c.liveTranscript}',
+                            c.isRecordingNativeAudio
+                                ? '🔴 ${c.liveTranscript}'
+                                : '🎙️ ${c.liveTranscript}',
                             style: const TextStyle(fontSize: 13, color: Colors.white),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Icon(Icons.send_rounded, size: 15, color: moodColor),
+                        Icon(
+                          c.isRecordingNativeAudio ? Icons.stop_circle_rounded : Icons.send_rounded,
+                          size: 16,
+                          color: c.isRecordingNativeAudio ? const Color(0xFFFCA5A5) : moodColor,
+                        ),
                       ],
                     ),
                   ),

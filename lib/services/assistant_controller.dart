@@ -114,12 +114,15 @@ class AssistantController extends ChangeNotifier {
 
   Timer? _restartMicTimer;
   Timer? _silenceSendTimer;
+  Timer? _ampTimer;
+  bool _recordingNativeAudio = false;
   bool _submittingVoice = false;
   bool _isAppForeground = true;
   bool _micPausedByUser = false;
   bool _disposed = false;
   int _consecutiveMicFailures = 0;
 
+  bool get isRecordingNativeAudio => _recordingNativeAudio;
   String get localeLabel => settings.voiceLocale;
 
   bool get isAlwaysOnLiveActive =>
@@ -153,6 +156,7 @@ class AssistantController extends ChangeNotifier {
   List<ChatMessage> messages = [];
   List<MemoryItem> memories = [];
   List<TaskItem> tasks = [];
+  List<ExpenseItem> expenses = [];
   List<MoodLogEntry> moodLogs = [];
   DeviceAwarenessSnapshot awareness = DeviceAwarenessSnapshot(
     batteryLevel: -1,
@@ -183,6 +187,37 @@ class AssistantController extends ChangeNotifier {
   int get pendingTaskCount => tasks.where((t) => !t.isDone).length;
   bool get hasGeminiKey => geminiApiKey.trim().isNotEmpty;
 
+  double get todayExpenseTotal {
+    final now = DateTime.now();
+    return expenses
+        .where((e) =>
+            !e.isIncome &&
+            e.createdAt.year == now.year &&
+            e.createdAt.month == now.month &&
+            e.createdAt.day == now.day)
+        .fold(0.0, (sum, e) => sum + e.amount);
+  }
+
+  double get monthExpenseTotal {
+    final now = DateTime.now();
+    return expenses
+        .where((e) =>
+            !e.isIncome &&
+            e.createdAt.year == now.year &&
+            e.createdAt.month == now.month)
+        .fold(0.0, (sum, e) => sum + e.amount);
+  }
+
+  double get monthIncomeTotal {
+    final now = DateTime.now();
+    return expenses
+        .where((e) =>
+            e.isIncome &&
+            e.createdAt.year == now.year &&
+            e.createdAt.month == now.month)
+        .fold(0.0, (sum, e) => sum + e.amount);
+  }
+
   Future<void> init() async {
     settings = await _storage.loadSettings();
     geminiApiKey = await _storage.loadGeminiApiKey();
@@ -191,6 +226,7 @@ class AssistantController extends ChangeNotifier {
     customCharacters = await _storage.loadCustomCharacters();
     memories = await _storage.loadMemories();
     tasks = await _storage.loadTasks();
+    expenses = await _storage.loadExpenses();
     messages = await _storage.loadMessages();
     moodLogs = await _storage.loadMoodLogs();
     await refreshAwareness();
@@ -372,10 +408,11 @@ class AssistantController extends ChangeNotifier {
   String exportBackupJson() {
     return jsonEncode({
       'app': 'Sathi AI',
-      'version': '1.5.0',
+      'version': '1.7.0',
       'exportedAt': DateTime.now().toIso8601String(),
       'memories': memories.map((m) => m.toJson()).toList(),
       'tasks': tasks.map((t) => t.toJson()).toList(),
+      'expenses': expenses.map((e) => e.toJson()).toList(),
       'customCharacters': customCharacters.map((c) => c.toJson()).toList(),
       'moodLogs': moodLogs.map((l) => l.toJson()).toList(),
     });
@@ -397,6 +434,13 @@ class AssistantController extends ChangeNotifier {
             .map(TaskItem.fromJson)
             .toList();
         await _storage.saveTasks(tasks);
+      }
+      if (decoded['expenses'] is List) {
+        expenses = (decoded['expenses'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(ExpenseItem.fromJson)
+            .toList();
+        await _storage.saveExpenses(expenses);
       }
       if (decoded['customCharacters'] is List) {
         customCharacters = (decoded['customCharacters'] as List)
@@ -423,6 +467,13 @@ class AssistantController extends ChangeNotifier {
     _isAppForeground = isForeground;
     if (!isForeground) {
       _restartMicTimer?.cancel();
+      _ampTimer?.cancel();
+      if (_recordingNativeAudio) {
+        _recordingNativeAudio = false;
+        isListening = false;
+        liveTranscript = '';
+        await DeviceActionService.cancelAudioRecording();
+      }
       await _voice.stopListening(unmuteBeep: true);
     } else if (initialized && settings.alwaysOnMic && !_micPausedByUser && !isSpeaking && !isThinking) {
       _scheduleAlwaysOnRestart(delayMs: 500);
@@ -552,6 +603,65 @@ class AssistantController extends ChangeNotifier {
 
   Future<void> toggleListening() async {
     _silenceSendTimer?.cancel();
+
+    // If currently recording native audio, stop and send to Gemini directly!
+    if (_recordingNativeAudio) {
+      _ampTimer?.cancel();
+      _recordingNativeAudio = false;
+      isListening = false;
+      liveTranscript = '';
+      soundLevel = 0.0;
+      notifyListeners();
+      final b64 = await DeviceActionService.stopAudioRecording();
+      if (b64 != null && b64.isNotEmpty) {
+        await sendMessage('', audioBase64: b64);
+      } else {
+        mood = _baseMood;
+        statusBanner = 'ভয়েসটা ঠিকমতো শোনা যায়নি—আরেকটু কাছ থেকে বলে দেখো।';
+        notifyListeners();
+      }
+      return;
+    }
+
+    // Native AI Audio Mic (bypasses Android SpeechRecognizer beep/blink/bn_BD bugs!)
+    if (settings.useNativeAudioMic && hasGeminiKey && !isListening) {
+      _micPausedByUser = true;
+      _restartMicTimer?.cancel();
+      await _voice.stopListening(unmuteBeep: true);
+      await _voice.stopSpeaking();
+      statusBanner = null;
+      final res = await DeviceActionService.startAudioRecording();
+      if (res == 'NEED_PERMISSION') {
+        statusBanner = 'মাইক্রোফোন পারমিশন Allow করে আবার ট্যাপ করুন।';
+        notifyListeners();
+        return;
+      }
+      if (res != 'OK') {
+        statusBanner = 'মাইক চালু করা যায়নি ($res)। আবার চেষ্টা করুন।';
+        notifyListeners();
+        return;
+      }
+      _recordingNativeAudio = true;
+      isListening = true;
+      mood = AssistantMood.listening;
+      liveTranscript = 'শুনছি... কথা শেষে আবার ট্যাপ করুন';
+      soundLevel = 0.25;
+      notifyListeners();
+      _ampTimer?.cancel();
+      _ampTimer = Timer.periodic(const Duration(milliseconds: 120), (_) async {
+        if (!_recordingNativeAudio || _disposed) {
+          _ampTimer?.cancel();
+          return;
+        }
+        final amp = await DeviceActionService.getRecordingAmplitude();
+        if (_recordingNativeAudio && !_disposed) {
+          soundLevel = amp < 0.15 ? 0.15 : amp;
+          notifyListeners();
+        }
+      });
+      return;
+    }
+
     if (isListening || (settings.alwaysOnMic && !_micPausedByUser)) {
       _micPausedByUser = true;
       _restartMicTimer?.cancel();
@@ -599,13 +709,14 @@ class AssistantController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> sendMessage(String rawText) async {
+  Future<void> sendMessage(String rawText, {String? audioBase64}) async {
     final text = rawText.trim();
     final image = pendingImageBase64;
-    if (text.isEmpty && (image == null || image.isEmpty)) return;
+    final hasAudio = audioBase64 != null && audioBase64.isNotEmpty;
+    if (text.isEmpty && (image == null || image.isEmpty) && !hasAudio) return;
 
     // Trigger multi-action smart routines instantly on voice/text match
-    if (image == null || image.isEmpty) {
+    if ((image == null || image.isEmpty) && !hasAudio) {
       final matchedRoutine = SmartRoutine.detectFromText(text);
       if (matchedRoutine != null) {
         messages.add(ChatMessage(
@@ -625,9 +736,12 @@ class AssistantController extends ChangeNotifier {
     await _voice.stopSpeaking();
     await refreshAwareness();
 
-    final displayText = text.isEmpty ? '📷 ছবি পাঠিয়েছি—এতে কী আছে?' : text;
+    final userMsgId = _newId();
+    final displayText = text.isNotEmpty
+        ? text
+        : (hasAudio ? '🎙️ ভয়েস মেসেজ...' : '📷 ছবি পাঠিয়েছি—এতে কী আছে?');
     messages.add(ChatMessage(
-      id: _newId(),
+      id: userMsgId,
       isUser: true,
       text: displayText,
       timestamp: DateTime.now(),
@@ -652,11 +766,29 @@ class AssistantController extends ChangeNotifier {
       pendingTasks: tasks.where((t) => !t.isDone).toList(),
       awareness: awareness,
       imageBase64: image,
+      audioBase64: audioBase64,
     );
 
     isThinking = false;
     _baseMood = result.mood;
     mood = result.mood;
+
+    // Replace placeholder audio bubble with exact transcribed words
+    final transcript = result.userTranscript?.trim();
+    if (hasAudio && transcript != null && transcript.isNotEmpty) {
+      final idx = messages.indexWhere((m) => m.id == userMsgId);
+      if (idx >= 0) {
+        final prev = messages[idx];
+        messages[idx] = ChatMessage(
+          id: prev.id,
+          isUser: true,
+          text: '🎙️ $transcript',
+          timestamp: prev.timestamp,
+          imageBase64: prev.imageBase64,
+        );
+        await _storage.saveMessages(messages);
+      }
+    }
 
     moodLogs.insert(
       0,
@@ -703,12 +835,32 @@ class AssistantController extends ChangeNotifier {
       skillTag = skillTag == null ? 'Task Added' : '$skillTag • Task';
     }
 
+    if (result.newExpenses.isNotEmpty) {
+      for (final draft in result.newExpenses) {
+        expenses.insert(
+          0,
+          ExpenseItem(
+            id: _newId(),
+            title: draft.title,
+            amount: draft.amount,
+            category: draft.category,
+            isIncome: draft.isIncome,
+            createdAt: DateTime.now(),
+          ),
+        );
+      }
+      await _storage.saveExpenses(expenses);
+      skillTag = skillTag == null ? '৳ Expense' : '$skillTag • ৳ Expense';
+    }
+
     if (result.searchQuery != null && result.searchQuery!.isNotEmpty) {
       skillTag = 'Web Search';
       await openWebSearch(result.searchQuery!);
     }
 
-    final actionToRun = result.action ?? _actions.detectLocalCommand(text);
+    final effectiveText = (transcript != null && transcript.isNotEmpty) ? transcript : text;
+    final actionToRun = result.action ??
+        (effectiveText.isNotEmpty ? _actions.detectLocalCommand(effectiveText) : null);
     if (actionToRun != null) {
       final exec = await _actions.execute(
         actionToRun,
@@ -825,6 +977,35 @@ class AssistantController extends ChangeNotifier {
   Future<void> deleteTask(String id) async {
     tasks.removeWhere((t) => t.id == id);
     await _storage.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  // Expense & Income operations
+  Future<void> addExpense({
+    required String title,
+    required double amount,
+    String category = 'সাধারণ',
+    bool isIncome = false,
+  }) async {
+    if (amount <= 0) return;
+    expenses.insert(
+      0,
+      ExpenseItem(
+        id: _newId(),
+        title: title.trim().isEmpty ? (isIncome ? 'আয়' : 'খরচ') : title.trim(),
+        amount: amount,
+        category: category.trim().isEmpty ? 'সাধারণ' : category.trim(),
+        isIncome: isIncome,
+        createdAt: DateTime.now(),
+      ),
+    );
+    await _storage.saveExpenses(expenses);
+    notifyListeners();
+  }
+
+  Future<void> deleteExpense(String id) async {
+    expenses.removeWhere((e) => e.id == id);
+    await _storage.saveExpenses(expenses);
     notifyListeners();
   }
 
@@ -996,6 +1177,11 @@ class AssistantController extends ChangeNotifier {
     _disposed = true;
     _restartMicTimer?.cancel();
     _silenceSendTimer?.cancel();
+    _ampTimer?.cancel();
+    if (_recordingNativeAudio) {
+      _recordingNativeAudio = false;
+      DeviceActionService.cancelAudioRecording();
+    }
     _voice.dispose();
     super.dispose();
   }

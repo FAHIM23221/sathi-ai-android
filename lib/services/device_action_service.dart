@@ -97,6 +97,36 @@ class DeviceActionService {
     } catch (_) {}
   }
 
+  static Future<String> startAudioRecording() async {
+    try {
+      return await _channel.invokeMethod<String>('startAudioRecording') ?? 'ERROR';
+    } catch (_) {
+      return 'ERROR';
+    }
+  }
+
+  static Future<String?> stopAudioRecording() async {
+    try {
+      return await _channel.invokeMethod<String?>('stopAudioRecording');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> cancelAudioRecording() async {
+    try {
+      await _channel.invokeMethod<bool>('cancelAudioRecording');
+    } catch (_) {}
+  }
+
+  static Future<double> getRecordingAmplitude() async {
+    try {
+      return await _channel.invokeMethod<double>('getRecordingAmplitude') ?? 0.0;
+    } catch (_) {
+      return 0.0;
+    }
+  }
+
   /// Fast deterministic fallback parser so common Bengali/English phone commands
   /// always execute immediately even if Gemini forgets to emit structured `action`.
   DeviceActionDraft? detectLocalCommand(String message) {
@@ -113,6 +143,9 @@ class DeviceActionService {
     if (RegExp(r'(wifi\s*setting|open\s+wifi|ওয়াইফাই|ওয়াইফাই|ইন্টারনেট\s*সেটিংস)').hasMatch(q)) {
       return const DeviceActionDraft(type: 'open_wifi');
     }
+    if (RegExp(r'(brightness|ব্রাইটনেস|display\s*setting|ডিসপ্লে\s*সেটিংস)').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'open_display');
+    }
     if (RegExp(r'(open\s+settings|phone\s+settings|সেটিংস\s*খোল|সেটিংস\s*ওপেন)').hasMatch(q)) {
       return const DeviceActionDraft(type: 'open_settings');
     }
@@ -121,6 +154,52 @@ class DeviceActionService {
     }
     if (RegExp(r'(torch\s*off|flashlight\s*off|turn\s*off\s*(the\s*)?(flash|torch|light)|টর্চ\s*(বন্ধ|অফ)|ফ্ল্যাশ\s*(বন্ধ|অফ)|লাইট\s*(বন্ধ|অফ))').hasMatch(q)) {
       return const DeviceActionDraft(type: 'torch_off');
+    }
+
+    // Volume controls (EN + BN, supporting Bengali digits)
+    final qAsciiDigits = q
+        .replaceAll('০', '0')
+        .replaceAll('১', '1')
+        .replaceAll('২', '2')
+        .replaceAll('৩', '3')
+        .replaceAll('৪', '4')
+        .replaceAll('৫', '5')
+        .replaceAll('৬', '6')
+        .replaceAll('৭', '7')
+        .replaceAll('৮', '8')
+        .replaceAll('৯', '9');
+    final volPct = RegExp(r'(?:volume|ভলিউম|সাউন্ড)\s*(?:set|to|করো)?\s*(\d{1,3})\s*%?').firstMatch(qAsciiDigits);
+    if (volPct != null) {
+      final p = int.tryParse(volPct.group(1) ?? '');
+      if (p != null) {
+        return DeviceActionDraft(type: 'volume_set', seconds: p.clamp(0, 100));
+      }
+    }
+    if (RegExp(r'(volume\s*up|increase\s*volume|ভলিউম\s*(বাড়াও|বাড়াও|বেশি)|সাউন্ড\s*(বাড়াও|বাড়াও))').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'volume_up');
+    }
+    if (RegExp(r'(volume\s*down|decrease\s*volume|lower\s*volume|ভলিউম\s*(কমাও|কম)|সাউন্ড\s*(কমাও|কম))').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'volume_down');
+    }
+    if (RegExp(r'(\bunmute\b|আনমিউট|সাউন্ড\s*(চালু|অন))').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'volume_unmute');
+    }
+    if (RegExp(r'(\bmute\b|মিউট|সাউন্ড\s*(বন্ধ|অফ))').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'volume_mute');
+    }
+
+    // Media controls (EN + BN)
+    if (RegExp(r'(pause\s*music|music\s*pause|গান\s*(পজ|থামাও|বন্ধ)|মিউজিক\s*(পজ|থামাও))').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'media_pause');
+    }
+    if (RegExp(r'(play\s*music|resume\s*music|গান\s*(চালাও|প্লে)|মিউজিক\s*(চালাও|প্লে))').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'media_play');
+    }
+    if (RegExp(r'(next\s*(song|track|music)|পরের\s*গান|নেক্সট\s*গান)').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'media_next');
+    }
+    if (RegExp(r'(previous\s*(song|track|music)|prev\s*song|আগের\s*গান)').hasMatch(q)) {
+      return const DeviceActionDraft(type: 'media_prev');
     }
 
     // Common app launches (EN + BN)
@@ -179,6 +258,12 @@ class DeviceActionService {
             ok: ok,
             tag: ok ? '⚙️ Settings Opened' : null,
           );
+        case 'open_display':
+          final ok = await _channel.invokeMethod<bool>('openDisplaySettings') ?? false;
+          return DeviceActionExecutionResult(
+            ok: ok,
+            tag: ok ? '☀️ Display Settings' : null,
+          );
         case 'open_wifi':
           final ok = await _channel.invokeMethod<bool>('openWifiSettings') ?? false;
           return DeviceActionExecutionResult(
@@ -198,6 +283,34 @@ class DeviceActionService {
             ok: ok,
             tag: ok ? '🔦 Torch OFF' : null,
           );
+        case 'volume_up':
+          final ok = await _channel.invokeMethod<bool>('adjustVolume', {'mode': 'up'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '🔊 Volume Up' : null);
+        case 'volume_down':
+          final ok = await _channel.invokeMethod<bool>('adjustVolume', {'mode': 'down'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '🔉 Volume Down' : null);
+        case 'volume_mute':
+          final ok = await _channel.invokeMethod<bool>('adjustVolume', {'mode': 'mute'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '🔇 Muted' : null);
+        case 'volume_unmute':
+          final ok = await _channel.invokeMethod<bool>('adjustVolume', {'mode': 'unmute'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '🔊 Unmuted' : null);
+        case 'volume_set':
+          final p = (action.seconds ?? 50).clamp(0, 100);
+          final ok = await _channel.invokeMethod<bool>('adjustVolume', {'mode': 'set', 'percent': p}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '🔊 Volume $p%' : null);
+        case 'media_pause':
+          final ok = await _channel.invokeMethod<bool>('mediaControl', {'command': 'pause'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '⏸️ Paused' : null);
+        case 'media_play':
+          final ok = await _channel.invokeMethod<bool>('mediaControl', {'command': 'play'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '▶️ Playing' : null);
+        case 'media_next':
+          final ok = await _channel.invokeMethod<bool>('mediaControl', {'command': 'next'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '⏭️ Next Track' : null);
+        case 'media_prev':
+          final ok = await _channel.invokeMethod<bool>('mediaControl', {'command': 'prev'}) ?? false;
+          return DeviceActionExecutionResult(ok: ok, tag: ok ? '⏮️ Prev Track' : null);
         case 'set_alarm':
           final hour = (action.hour ?? 7).clamp(0, 23);
           final minute = (action.minute ?? 0).clamp(0, 59);
