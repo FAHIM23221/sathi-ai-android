@@ -33,6 +33,7 @@ class VoiceService {
   ValueChanged<bool>? onListeningChanged;
   ValueChanged<double>? onSoundLevel;
   VoidCallback? onListenEnded;
+  ValueChanged<String>? onListenError;
 
   bool get isSpeechActive => _stt.isListening;
   bool get isSpeechLocked => _speechLocked || _isCurrentlyPlaying;
@@ -436,10 +437,10 @@ class VoiceService {
               onListenEnded?.call();
             }
           },
-          onError: (_) {
+          onError: (err) {
             onListeningChanged?.call(false);
             onSoundLevel?.call(0);
-            onListenEnded?.call();
+            onListenError?.call(err.errorMsg);
           },
         );
       }
@@ -450,13 +451,13 @@ class VoiceService {
 
       onListeningChanged?.call(true);
       await _stt.listen(
-        listenFor: const Duration(seconds: 60),
-        pauseFor: const Duration(seconds: 4),
+        listenFor: const Duration(seconds: 25),
+        pauseFor: const Duration(seconds: 3),
         listenOptions: SpeechListenOptions(
           localeId: locale,
           partialResults: true,
-          cancelOnError: false,
-          listenMode: ListenMode.dictation,
+          cancelOnError: true,
+          listenMode: ListenMode.confirmation,
         ),
         onSoundLevelChange: (level) {
           final normalized = ((level + 2) / 12).clamp(0.0, 1.0);
@@ -469,7 +470,7 @@ class VoiceService {
       return true;
     } catch (_) {
       onListeningChanged?.call(false);
-      onListenEnded?.call();
+      onListenError?.call('error_exception');
       return false;
     }
   }

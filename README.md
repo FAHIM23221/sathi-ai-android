@@ -6,11 +6,12 @@
 
 `@Stonic_AI`-এর আদলে তৈরি একটি **Flutter Android AI অ্যাসিস্ট্যান্ট** (ডিফল্ট বাংলা + ইংরেজি মিক্স, Gemini API এবং লোকাল-ফার্স্ট + অপশনাল Supabase ক্লাউড সিঙ্ক)।
 
-## সরাসরি APK ডাউনলোড (`v1.5.0` — Daily Briefing, Routines, Notifications, Share & PIN)
-- **[Sathi-AI-v1.5.0-arm64-v8a.apk (19.3 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.5.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
-- **[Sathi-AI-v1.5.0-armeabi-v7a.apk (17.0 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.5.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
+## সরাসরি APK ডাউনলোড (`v1.6.0` — Fixed Voice Auto-Send & Stable Mic)
+- **[Sathi-AI-v1.6.0-arm64-v8a.apk (19.3 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.6.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
+- **[Sathi-AI-v1.6.0-armeabi-v7a.apk (17.0 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.6.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
 
 ## মূল ফিচারসমূহ
+- **ভয়েস রিপ্লাই ও স্থির মাইক ফিক্স (`v1.6.0`):** কথা বলে ১.৬ সেকেন্ড থামলেই অটো-সেন্ড, `isFinal` ছাড়াও ট্রান্সক্রিপ্ট ফ্লাশ, ট্যাপ-টু-সেন্ড পিল, স্মার্ট এরর মেসেজ ও স্থির Tap-to-Talk ডিফল্ট (পুরোনো ব্লিঙ্কিং সেটিং অটো-মাইগ্রেশনসহ)।
 - **দৈনিক ব্রিফিং (`v1.5.0`):** বাংলাদেশের ৮টি শহরের লাইভ আবহাওয়া (Open-Meteo) ও ৫ ওয়াক্ত নামাজের সময় (AlAdhan) — কোনো API Key ছাড়াই।
 - **স্মার্ট রুটিন (`v1.5.0`):** ১ ট্যাপ বা ভয়েসেই একাধিক কাজ (`গুড মর্নিং`, `গুড নাইট`, `ফোকাস মোড 25m`, `ফ্ল্যাশ অ্যালার্ট`)।
 - **প্রো-অ্যাক্টিভ কেয়ার নোটিফিকেশন (`v1.5.0`):** সকাল ৯টা ও রাত ১১:৩০-এ দৈনিক নোটিফিকেশন চেক-ইন (`SETTING`-এ টেস্ট বাটনসহ)।

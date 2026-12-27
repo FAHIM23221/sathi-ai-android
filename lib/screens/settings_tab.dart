@@ -229,9 +229,9 @@ class _SettingsTabState extends State<SettingsTab> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('অলওয়েজ-অন মাইক্রোফোন (বীপ ছাড়া)', style: TextStyle(color: Colors.white)),
+              title: const Text('অলওয়েজ-অন মাইক্রোফোন (Beta)', style: TextStyle(color: Colors.white)),
               subtitle: const Text(
-                'অ্যাপ খোলা থাকলে মাইক চুপচাপ চালু থাকবে, কথা বললেই শুনবে এবং বীপ সাউন্ড বন্ধ রাখবে',
+                'বন্ধ রাখলে ১-ট্যাপে স্থিরভাবে কথা বলবেন (রিকমেন্ডেড)। চালু করলে Android-এর সীমাবদ্ধতার কারণে মাঝে মাঝে মাইক ইন্ডিকেটর ব্লিঙ্ক করতে পারে।',
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               value: c.settings.alwaysOnMic,

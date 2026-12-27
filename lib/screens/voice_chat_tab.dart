@@ -193,19 +193,31 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                 },
               ),
               if (c.liveTranscript.isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 20),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: moodColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: moodColor.withValues(alpha: 0.38)),
-                  ),
-                  child: Text(
-                    '🎙️ ${c.liveTranscript}',
-                    style: const TextStyle(fontSize: 13, color: Colors.white),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                GestureDetector(
+                  onTap: c.submitPendingTranscriptNow,
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: moodColor.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: moodColor.withValues(alpha: 0.48)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '🎙️ ${c.liveTranscript}',
+                            style: const TextStyle(fontSize: 13, color: Colors.white),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(Icons.send_rounded, size: 15, color: moodColor),
+                      ],
+                    ),
                   ),
                 ),
               if (c.statusBanner != null)
@@ -363,7 +375,7 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                 ),
               ),
               const SizedBox(width: 6),
-              // Mic button — steady state in Always-On LIVE mode (no flickering!)
+              // Mic button — clean Tap-to-Talk (default) or steady Always-On LIVE
               GestureDetector(
                 onTap: c.toggleListening,
                 child: AnimatedContainer(
@@ -376,21 +388,21 @@ class _VoiceChatTabState extends State<VoiceChatTab> {
                         ? const Color(0xFF10B981).withValues(alpha: 0.22)
                         : (c.isListening
                             ? const Color(0xFFEF4444)
-                            : Colors.white.withValues(alpha: 0.08)),
+                            : accent.withValues(alpha: 0.18)),
                     border: Border.all(
                       color: c.isAlwaysOnLiveActive
                           ? const Color(0xFF34D399)
-                          : (c.isListening ? const Color(0xFFFCA5A5) : Colors.white30),
+                          : (c.isListening ? const Color(0xFFFCA5A5) : accent),
                       width: 1.5,
                     ),
                   ),
                   child: Icon(
                     c.isAlwaysOnLiveActive
                         ? Icons.mic_rounded
-                        : (c.isListening ? Icons.stop_rounded : Icons.mic_off_rounded),
+                        : (c.isListening ? Icons.stop_rounded : Icons.mic_rounded),
                     color: c.isAlwaysOnLiveActive
                         ? const Color(0xFF34D399)
-                        : Colors.white70,
+                        : Colors.white,
                     size: 22,
                   ),
                 ),

@@ -53,22 +53,74 @@ class AssistantController extends ChangeNotifier {
       notifyListeners();
     };
     _voice.onListenEnded = () {
+      // Flush any partial transcript Android failed to mark as isFinal!
+      final pending = liveTranscript.trim();
+      if (pending.isNotEmpty && !_submittingVoice && !isThinking) {
+        _submitVoiceTranscript(pending);
+        return;
+      }
       if (settings.alwaysOnMic &&
           _isAppForeground &&
           !_micPausedByUser &&
           !isSpeaking &&
           !isThinking &&
           !_voice.isSpeechLocked) {
-        _scheduleAlwaysOnRestart(delayMs: 1100);
+        _scheduleAlwaysOnRestart(delayMs: 2200);
+      }
+    };
+    _voice.onListenError = (code) {
+      // Flush any captured text before handling the error
+      final pending = liveTranscript.trim();
+      if (pending.isNotEmpty && !_submittingVoice && !isThinking) {
+        _submitVoiceTranscript(pending);
+        return;
+      }
+      final lower = code.toLowerCase();
+      if (lower.contains('permission')) {
+        _micPausedByUser = true;
+        _restartMicTimer?.cancel();
+        statusBanner = 'মাইক্রোফোন পারমিশন দিন (Settings → Apps → Sathi AI → Permissions)।';
+        notifyListeners();
+        return;
+      }
+      if (lower.contains('no_match') || lower.contains('timeout')) {
+        if (settings.alwaysOnMic &&
+            _isAppForeground &&
+            !_micPausedByUser &&
+            !isSpeaking &&
+            !isThinking &&
+            !_voice.isSpeechLocked) {
+          _scheduleAlwaysOnRestart(delayMs: 2400);
+        }
+        return;
+      }
+      _consecutiveMicFailures++;
+      if (lower.contains('language')) {
+        statusBanner = 'ফোনে "$localeLabel" ভয়েস প্যাক পাওয়া যায়নি—SETTING থেকে bn_IN বা en_US দিয়ে দেখুন।';
+        _micPausedByUser = true;
+        notifyListeners();
+        return;
+      }
+      if (_consecutiveMicFailures >= 2) {
+        _micPausedByUser = true;
+        _restartMicTimer?.cancel();
+        statusBanner = 'ভয়েস রিকগনিশন ব্যস্ত ($code)। মাইক বাটনে ট্যাপ করে আবার বলুন।';
+        notifyListeners();
+      } else if (settings.alwaysOnMic && _isAppForeground && !_micPausedByUser) {
+        _scheduleAlwaysOnRestart(delayMs: 3200);
       }
     };
   }
 
   Timer? _restartMicTimer;
+  Timer? _silenceSendTimer;
+  bool _submittingVoice = false;
   bool _isAppForeground = true;
   bool _micPausedByUser = false;
   bool _disposed = false;
   int _consecutiveMicFailures = 0;
+
+  String get localeLabel => settings.voiceLocale;
 
   bool get isAlwaysOnLiveActive =>
       settings.alwaysOnMic && _isAppForeground && !_micPausedByUser;
@@ -406,27 +458,58 @@ class AssistantController extends ChangeNotifier {
     });
   }
 
+  Future<void> _submitVoiceTranscript(String rawText) async {
+    final finalText = rawText.trim();
+    if (finalText.isEmpty || _submittingVoice) return;
+    _submittingVoice = true;
+    _silenceSendTimer?.cancel();
+    _restartMicTimer?.cancel();
+    liveTranscript = '';
+    notifyListeners();
+    try {
+      await _voice.stopListening(unmuteBeep: !settings.alwaysOnMic);
+      await sendMessage(finalText);
+    } finally {
+      _submittingVoice = false;
+    }
+  }
+
+  Future<void> submitPendingTranscriptNow() async {
+    final pending = liveTranscript.trim();
+    if (pending.isNotEmpty) {
+      await _submitVoiceTranscript(pending);
+    }
+  }
+
   Future<void> _startSilentListening({bool fromAutoLoop = false}) async {
-    if (fromAutoLoop && (isSpeaking || isThinking || _voice.isSpeechLocked)) {
+    if (fromAutoLoop && (isSpeaking || isThinking || _voice.isSpeechLocked || _submittingVoice)) {
       return;
     }
     if (!fromAutoLoop) {
       await _voice.stopSpeaking();
     }
+    // Preserve any pending transcript only if we are manually starting fresh
     liveTranscript = '';
+    _silenceSendTimer?.cancel();
     final ok = await _voice.startListening(
       locale: settings.voiceLocale,
-      muteBeep: true,
+      muteBeep: settings.alwaysOnMic,
       onResult: (words, isFinal) async {
         _consecutiveMicFailures = 0;
-        liveTranscript = words;
+        final cleaned = words.trim();
+        if (cleaned.isEmpty) return;
+        liveTranscript = cleaned;
         notifyListeners();
-        if (isFinal && words.trim().isNotEmpty) {
-          final finalText = words.trim();
-          liveTranscript = '';
-          _restartMicTimer?.cancel();
-          await _voice.stopListening(unmuteBeep: false);
-          await sendMessage(finalText);
+        _silenceSendTimer?.cancel();
+        if (isFinal) {
+          await _submitVoiceTranscript(cleaned);
+        } else {
+          // Many Android bn_BD recognizers never emit isFinal=true — auto-send after 1.6s pause!
+          _silenceSendTimer = Timer(const Duration(milliseconds: 1600), () {
+            if (!_disposed && !_submittingVoice && liveTranscript.trim().isNotEmpty) {
+              _submitVoiceTranscript(liveTranscript);
+            }
+          });
         }
       },
     );
@@ -436,8 +519,8 @@ class AssistantController extends ChangeNotifier {
         statusBanner = 'মাইক্রোফোন পারমিশন বা স্পিচ রিকগনিশন পাওয়া যায়নি।';
         notifyListeners();
       }
-      if (settings.alwaysOnMic && _consecutiveMicFailures < 5 && _isAppForeground && !_micPausedByUser) {
-        _scheduleAlwaysOnRestart(delayMs: 1600);
+      if (settings.alwaysOnMic && _consecutiveMicFailures < 3 && _isAppForeground && !_micPausedByUser) {
+        _scheduleAlwaysOnRestart(delayMs: 2500);
       }
     } else {
       _consecutiveMicFailures = 0;
@@ -468,12 +551,13 @@ class AssistantController extends ChangeNotifier {
   }
 
   Future<void> toggleListening() async {
+    _silenceSendTimer?.cancel();
     if (isListening || (settings.alwaysOnMic && !_micPausedByUser)) {
       _micPausedByUser = true;
       _restartMicTimer?.cancel();
       final pending = liveTranscript.trim();
       liveTranscript = '';
-      await _voice.stopListening(unmuteBeep: !settings.alwaysOnMic);
+      await _voice.stopListening(unmuteBeep: true);
       if (pending.isNotEmpty) {
         await sendMessage(pending);
       }
@@ -483,6 +567,7 @@ class AssistantController extends ChangeNotifier {
 
     _micPausedByUser = false;
     _consecutiveMicFailures = 0;
+    statusBanner = null;
     await _startSilentListening(fromAutoLoop: false);
     notifyListeners();
   }
@@ -910,6 +995,7 @@ class AssistantController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _restartMicTimer?.cancel();
+    _silenceSendTimer?.cancel();
     _voice.dispose();
     super.dispose();
   }
