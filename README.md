@@ -6,11 +6,16 @@
 
 `@Stonic_AI`-এর আদলে তৈরি একটি **Flutter Android AI অ্যাসিস্ট্যান্ট** (ডিফল্ট বাংলা + ইংরেজি মিক্স, Gemini API এবং লোকাল-ফার্স্ট + অপশনাল Supabase ক্লাউড সিঙ্ক)।
 
-## সরাসরি APK ডাউনলোড (`v1.7.0` — Native AI Audio Mic, Volume/Media & Expense Tracker)
-- **[Sathi-AI-v1.7.0-arm64-v8a.apk (19.4 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.7.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
-- **[Sathi-AI-v1.7.0-armeabi-v7a.apk (17.1 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.7.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
+## সরাসরি APK ডাউনলোড (`v1.8.0` — YouTube Play, Search Bar, Video Seek & Auto Camera)
+- **[Sathi-AI-v1.8.0-arm64-v8a.apk (19.4 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.8.0-arm64-v8a.apk)** — বেশিরভাগ আধুনিক Android ফোনের জন্য *(রিকমেন্ডেড)*
+- **[Sathi-AI-v1.8.0-armeabi-v7a.apk (17.1 MB)](https://github.com/FAHIM23221/sathi-ai-android/raw/main/apk/Sathi-AI-v1.8.0-armeabi-v7a.apk)** — পুরোনো 32-bit Android ফোনের জন্য
 
 ## মূল ফিচারসমূহ
+- **স্মার্ট অটোমেশন ও Accessibility কন্ট্রোল (`v1.8.0`):**
+  - **YouTube সরাসরি ভিডিও প্লে:** "ইউটিউব ওপেন করে নির্দিষ্ট গান/ভিডিও প্লে করো" বললে টপ ভিডিও আইডি বের করে সরাসরি প্লে করে (`vnd.youtube:` — Accessibility ছাড়াই কাজ করে!)।
+  - **সার্চ বার অটোমেশন:** যেকোনো অ্যাপের (YouTube, Facebook, WhatsApp, Play Store, Chrome বা চালু থাকা অ্যাপ) সার্চ বারে গিয়ে অটো লিখে সার্চ।
+  - **ভিডিও ±১০s স্কিপ/কাট:** "ভিডিও ১০ সেকেন্ড কাটো/পিছনে নাও" বললে Accessibility ডাবল-ট্যাপ জেসচার দিয়ে ঠিক ১০/২০/৩০ সেকেন্ড সামনে-পিছে করে।
+  - **অটো ক্যামেরা ছবি ও ভিডিও:** "ক্যামেরা ওপেন করে ছবি ক্লিক করো" বা "ভিডিও শুরু/বন্ধ করো" বললে ক্যামেরা খুলে অটো শাটার/রেকর্ড ক্লিক করে। *(অটো ক্লিক/সার্চ/±১০s স্কিপের জন্য `SETTING` → **স্মার্ট অটোমেশন (Accessibility)** চালু করুন।)*
 - **Gemini Native Audio Mic (`v1.7.0`):** Android `SpeechRecognizer` ছাড়াই সরাসরি অডিও (`AAC/M4A`) শুনে Banglish বোঝে — কোনো বীপ বা ব্লিঙ্কিং নেই, ১ ট্যাপে শুরু ও ১ ট্যাপে পাঠানো (`SETTING`-এ টগলসহ; API Key থাকলে অটো চালু)।
 - **ভলিউম, ডিসপ্লে ও মিডিয়া কন্ট্রোল (`v1.7.0`):** ভয়েস বা চ্যাটেই `volume up/down/mute/unmute/70%`, `ভলিউম ৫০%`, `ব্রাইটনেস`, `গান পজ/চালাও/পরের গান/আগের গান`।
 - **ভয়েস আয়-খরচ ট্র্যাকার (`v1.7.0`, BDT ৳):** "আজকে ১৫০ টাকা রিকশা" বললেই অটো সেভ; `SKILLS` ট্যাবে আজকের খরচ, মাসের খরচ, আয় সামারি, দ্রুত `+` যোগ/ডিলিট এবং অফলাইন JSON ব্যাকআপ/রিস্টোর।

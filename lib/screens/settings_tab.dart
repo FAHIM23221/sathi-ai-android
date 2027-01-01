@@ -14,7 +14,7 @@ class SettingsTab extends StatefulWidget {
   State<SettingsTab> createState() => _SettingsTabState();
 }
 
-class _SettingsTabState extends State<SettingsTab> {
+class _SettingsTabState extends State<SettingsTab> with WidgetsBindingObserver {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _apiKeyCtrl;
   late final TextEditingController _modelCtrl;
@@ -23,6 +23,7 @@ class _SettingsTabState extends State<SettingsTab> {
 
   bool _hideKey = true;
   bool _testing = false;
+  bool _accessibilityEnabled = false;
   String? _testMessage;
   bool _testOk = false;
   String? _syncMessage;
@@ -37,16 +38,32 @@ class _SettingsTabState extends State<SettingsTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final s = widget.controller.settings;
     _nameCtrl = TextEditingController(text: s.userName);
     _apiKeyCtrl = TextEditingController(text: widget.controller.geminiApiKey);
     _modelCtrl = TextEditingController(text: s.geminiModel);
     _sbUrlCtrl = TextEditingController(text: s.supabaseUrl);
     _sbKeyCtrl = TextEditingController(text: s.supabaseAnonKey);
+    _refreshAccessibilityStatus();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshAccessibilityStatus();
+    }
+  }
+
+  Future<void> _refreshAccessibilityStatus() async {
+    final enabled = await DeviceActionService.isAccessibilityEnabled();
+    if (!mounted) return;
+    setState(() => _accessibilityEnabled = enabled);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nameCtrl.dispose();
     _apiKeyCtrl.dispose();
     _modelCtrl.dispose();
@@ -343,6 +360,57 @@ class _SettingsTabState extends State<SettingsTab> {
               onChanged: (v) {
                 if (v != null) c.updateSettings(c.settings.copyWith(voiceLocale: v));
               },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Smart Automation (Android AccessibilityService)
+        _SectionCard(
+          title: 'স্মার্ট অটোমেশন (Accessibility)',
+          icon: Icons.touch_app_rounded,
+          accent: accent,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  _accessibilityEnabled ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                  size: 18,
+                  color: _accessibilityEnabled ? const Color(0xFF34D399) : const Color(0xFFF59E0B),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _accessibilityEnabled
+                        ? 'চালু আছে — অটো ছবি/ভিডিও, ±১০ সেকেন্ড স্কিপ ও সার্চ বার কন্ট্রোল রেডি!'
+                        : 'বন্ধ আছে — অটো ছবি ক্লিক, ভিডিও শুরু/বন্ধ, ±১০ সেকেন্ড স্কিপ ও অন্য অ্যাপের সার্চ বারে লেখার জন্য চালু করুন।',
+                    style: TextStyle(
+                      fontSize: 12.2,
+                      color: _accessibilityEnabled ? const Color(0xFF34D399) : Colors.white70,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: () async {
+                  await DeviceActionService.openAccessibilitySettings();
+                },
+                icon: const Icon(Icons.settings_accessibility_rounded, size: 18),
+                label: Text(
+                  _accessibilityEnabled
+                      ? 'Accessibility সেটিংস দেখুন'
+                      : 'Settings থেকে "Sathi AI Smart Control" চালু করুন',
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'নোট: YouTube-এ নির্দিষ্ট ভিডিও প্লে করতে এই পারমিশন ছাড়াই কাজ করে; তবে ক্যামেরায় অটো ক্লিক ও ভিডিও ±১০s কাটার জন্য এটি অন রাখতে হবে।',
+              style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.52)),
             ),
           ],
         ),

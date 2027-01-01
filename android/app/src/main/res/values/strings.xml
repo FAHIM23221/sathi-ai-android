@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">Sathi AI Smart Control</string>
+    <string name="accessibility_service_description">ভয়েস কমান্ডে সার্চ বারে লেখা/সার্চ করা, ভিডিও ১০ সেকেন্ড সামনে-পিছে করা (seek), এবং ক্যামেরা ওপেন করে ছবি তোলা বা ভিডিও শুরু করার জন্য ব্যবহৃত হয়। কোনো ব্যক্তিগত পাসওয়ার্ড বা চ্যাট সংগ্রহ করে না।</string>
+</resources>

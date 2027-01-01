@@ -11,6 +11,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.net.Uri
+import android.app.SearchManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.AlarmClock
@@ -153,6 +154,51 @@ class MainActivity : FlutterActivity() {
                     requestNotificationPermissionIfNeeded()
                     CareAlarmReceiver.showNotification(this, 2001, title, body)
                     result.success(true)
+                }
+                "isAccessibilityEnabled" -> {
+                    result.success(SathiAccessibilityService.isServiceEnabled(this))
+                }
+                "openAccessibilitySettings" -> {
+                    result.success(launchIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                }
+                "takePhoto" -> {
+                    val queued = SathiAccessibilityService.queueAction("capture_photo", initialDelayMs = 1700L)
+                    val ok = launchIntent(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+                        || launchIntent(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+                    result.success(if (!ok) "ERROR" else if (queued) "AUTO" else "OPENED_ONLY")
+                }
+                "startVideo" -> {
+                    val queued = SathiAccessibilityService.queueAction("start_video", initialDelayMs = 1700L)
+                    val ok = launchIntent(Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA))
+                        || launchIntent(Intent(MediaStore.ACTION_VIDEO_CAPTURE))
+                    result.success(if (!ok) "ERROR" else if (queued) "AUTO" else "OPENED_ONLY")
+                }
+                "stopVideo" -> {
+                    val queued = SathiAccessibilityService.queueAction(
+                        "stop_video",
+                        initialDelayMs = 400L,
+                        runImmediatelyIfExternal = true,
+                    )
+                    result.success(queued)
+                }
+                "seekMedia" -> {
+                    val forward = call.argument<Boolean>("forward") ?: true
+                    val seconds = (call.argument<Int>("seconds") ?: 10).coerceIn(5, 60)
+                    result.success(handleSeekMedia(forward, seconds))
+                }
+                "openYouTubeSearch" -> {
+                    val query = (call.argument<String>("query") ?: "").trim()
+                    result.success(openYouTubeSearchNative(query))
+                }
+                "playYouTubeVideo" -> {
+                    val videoId = (call.argument<String>("videoId") ?: "").trim()
+                    val query = (call.argument<String>("query") ?: "").trim()
+                    result.success(playYouTubeVideoNative(videoId, query))
+                }
+                "searchInApp" -> {
+                    val query = (call.argument<String>("query") ?: "").trim()
+                    val app = (call.argument<String>("app") ?: "").trim()
+                    result.success(handleSearchInApp(query, app))
                 }
                 else -> result.notImplemented()
             }
@@ -432,6 +478,90 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun handleSeekMedia(forward: Boolean, seconds: Int): String {
+        // Primary: Accessibility double-tap gesture on YouTube / video player
+        if (SathiAccessibilityService.isServiceEnabled(this)) {
+            val tapped = SathiAccessibilityService.seekVideo(forward, seconds)
+            if (tapped) return "GESTURE"
+        }
+        // Fallback: dispatch standard media fast-forward / rewind key event
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val keyCode = if (forward) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now + 80L, KeyEvent.ACTION_UP, keyCode, 0))
+            "MEDIA_KEY"
+        } catch (_: Exception) {
+            "ERROR"
+        }
+    }
+
+    private fun openYouTubeSearchNative(query: String): Boolean {
+        if (query.isEmpty()) return openAppByNameOrPackage("youtube")
+        val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+            setPackage("com.google.android.youtube")
+            putExtra(SearchManager.QUERY, query)
+        }
+        if (launchIntent(searchIntent)) return true
+        val webUri = Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
+        return launchIntent(Intent(Intent.ACTION_VIEW, webUri))
+    }
+
+    private fun playYouTubeVideoNative(videoId: String, query: String): String {
+        if (videoId.isNotEmpty()) {
+            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$videoId")).apply {
+                setPackage("com.google.android.youtube")
+            }
+            if (launchIntent(appIntent)) return "PLAYED"
+            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId"))
+            if (launchIntent(webIntent)) return "PLAYED"
+        }
+        val queued = SathiAccessibilityService.queueAction(
+            type = "youtube_click_first_video",
+            query = query,
+            initialDelayMs = 1500L,
+        )
+        val opened = openYouTubeSearchNative(query)
+        return if (!opened) "ERROR" else if (queued) "AUTO_CLICK" else "SEARCH_ONLY"
+    }
+
+    private fun handleSearchInApp(query: String, app: String): String {
+        val lowerApp = app.lowercase().trim()
+        if (lowerApp.contains("youtube") || lowerApp.contains("ইউটিউব")) {
+            return if (openYouTubeSearchNative(query)) "YOUTUBE_SEARCH" else "ERROR"
+        }
+        if (lowerApp.contains("google") || lowerApp.contains("গুগল") || lowerApp.contains("web") || lowerApp.contains("chrome")) {
+            val uri = Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")
+            return if (launchIntent(Intent(Intent.ACTION_VIEW, uri))) "WEB_SEARCH" else "ERROR"
+        }
+        if (lowerApp.contains("map") || lowerApp.contains("ম্যাপ")) {
+            val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}")
+            return if (launchIntent(Intent(Intent.ACTION_VIEW, uri))) "WEB_SEARCH" else "ERROR"
+        }
+        if (lowerApp.contains("play store") || lowerApp.contains("প্লে স্টোর")) {
+            val uri = Uri.parse("market://search?q=${Uri.encode(query)}")
+            if (launchIntent(Intent(Intent.ACTION_VIEW, uri))) return "APP_SEARCH"
+        }
+
+        if (!SathiAccessibilityService.isServiceEnabled(this)) {
+            if (app.isNotEmpty()) openAppByNameOrPackage(app)
+            return "NEED_ACCESSIBILITY"
+        }
+        val runNow = app.isEmpty()
+        val queued = SathiAccessibilityService.queueAction(
+            type = "search_in_app",
+            query = query,
+            initialDelayMs = if (runNow) 600L else 1400L,
+            runImmediatelyIfExternal = runNow,
+        )
+        if (app.isNotEmpty()) {
+            val opened = openAppByNameOrPackage(app)
+            if (!opened) return "ERROR"
+        }
+        return if (queued) "AUTO" else "NEED_ACCESSIBILITY"
     }
 
     private fun applyBeepMute(mute: Boolean): Boolean {

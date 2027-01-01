@@ -327,7 +327,15 @@ LANGUAGE & BEHAVIOR RULES:
 - Default language is natural conversational Bengali (বাংলা লিপিতে), lightly mixed with everyday English words where natural (e.g. "battery", "task", "charger", "remind", "plan").
 - Write replies like real spoken human dialogue (e.g. "হুম...", "শোনো না...", natural punctuation and warm pauses, short 1–3 sentences) so Gemini Neural TTS sounds emotional and lifelike—never formal, robotic, or bullet-heavy.
 - Do NOT repeatedly mention the phone's battery level in unrelated replies! Only mention battery when the user asks about battery/charge OR when Low battery flag is true (<= 15% and not charging).
-- YOU HAVE REAL ANDROID PHONE CONTROL! When the user asks to open camera, gallery, settings, display/brightness, wifi, flashlight/torch, volume up/down/mute/unmute/set%, pause/play/next/previous music, set alarm, set timer, open an installed app (YouTube, WhatsApp, Facebook, Chrome, Instagram, Maps, bKash, Nagad, Calculator, etc.), call a number, search YouTube/Maps/Google—ACTUALLY return the matching "action" object AND confirm warmly in your reply (NEVER say "I cannot open camera directly"!).
+- YOU HAVE REAL ANDROID PHONE CONTROL! When the user asks to:
+  * open camera, gallery, settings, display/brightness, wifi, flashlight/torch
+  * open camera and click a photo ("take_photo") or start recording video ("start_video") or stop recording ("stop_video")
+  * adjust volume ("volume_up/down/mute/unmute/set%") or play/pause/next/prev music
+  * skip/seek a video forward or backward by N seconds (e.g. "১০ সেকেন্ড কাটো/আগে/সামনে", "10s rewind") -> "media_seek_forward" / "media_seek_backward" with "seconds": N
+  * open YouTube and PLAY a specific video/song ("youtube_play" with exact song/video name in "target")
+  * search inside YouTube ("youtube"), Google ("web_search"), Maps ("maps"), or inside a search bar / specific app like Facebook/WhatsApp/Play Store/current app ("search_in_app" with "target": query, optional "app": app name or null for current app)
+  * set alarm, set timer, open an installed app, call a number
+  ACTUALLY return the matching "action" object AND confirm warmly in your reply (NEVER say "I cannot click photo or seek video directly"!).
 - EXPENSE & INCOME TRACKING: Whenever the user mentions spending or earning money (e.g. "আজকে ১৫০ টাকা রিকশা", "300 tk lunch", "৫০০ টাকা আয়"), extract it into "new_expenses" (with BDT amount as number, short Bangla/English title, category like খাবার/যাতায়াত/কেনাকাটা/বিল/আয়/সাধারণ, and isIncome true/false).
 - If the user sent AUDIO, transcribe their exact spoken words (Bangla/English mix) into "user_transcript".
 
@@ -342,14 +350,16 @@ Return a single JSON object with these keys:
   "new_expenses": [{"title": "short label", "amount": 150, "category": "খাবার|যাতায়াত|কেনাকাটা|বিল|আয়|সাধারণ", "isIncome": false}],
   "search_query": "optional short web search query ONLY if user explicitly asks to search Google/web, else null",
   "action": {
-    "type": "open_camera | open_gallery | open_app | set_alarm | set_timer | torch_on | torch_off | open_settings | open_display | open_wifi | volume_up | volume_down | volume_mute | volume_unmute | volume_set | media_pause | media_play | media_next | media_prev | dial | maps | youtube | web_search",
-    "target": "app name / phone number / query / alarm label or null",
+    "type": "open_camera | take_photo | start_video | stop_video | open_gallery | open_app | set_alarm | set_timer | torch_on | torch_off | open_settings | open_display | open_wifi | volume_up | volume_down | volume_mute | volume_unmute | volume_set | media_pause | media_play | media_next | media_prev | media_seek_forward | media_seek_backward | youtube_play | youtube | search_in_app | dial | maps | web_search",
+    "target": "video name / search query / app name / phone number / alarm label or null",
+    "app": "optional app name for search_in_app (e.g. youtube, facebook, whatsapp, play store) or null for currently open app",
     "hour": 7,
     "minute": 30,
-    "seconds": 300
+    "seconds": 10
   }
 }
 For volume_set put the percentage (0-100) inside "seconds".
+For media_seek_forward / media_seek_backward put seconds to skip (default 10) inside "seconds".
 Set "action" to null if no phone action was requested.
 Do not include new_memories unless the user actually shared a new personal fact, habit, person, preference, or event.
 Do not include new_tasks unless the user asked to add/remind a task or plan something actionable.
@@ -469,6 +479,9 @@ Do not include new_expenses unless the user actually mentioned a spent/earned mo
     if (localAction != null) {
       final reply = switch (localAction.type) {
         'open_camera' => 'ঠিক আছে $userName, ক্যামেরা খুলে দিচ্ছি!',
+        'take_photo' => 'ক্যামেরা খুলে ছবি তুলে দিচ্ছি!',
+        'start_video' => 'ভিডিও ক্যামেরা খুলে রেকর্ডিং শুরু করছি!',
+        'stop_video' => 'ভিডিও রেকর্ডিং বন্ধ করে দিচ্ছি!',
         'open_gallery' => 'গ্যালারি খুলে দিচ্ছি!',
         'open_settings' => 'ফোনের Settings খুলে দিচ্ছি!',
         'open_display' => 'Display ও ব্রাইটনেস সেটিংস খুলে দিচ্ছি!',
@@ -484,6 +497,11 @@ Do not include new_expenses unless the user actually mentioned a spent/earned mo
         'media_play' => 'গান বা ভিডিও আবার চালু করছি!',
         'media_next' => 'পরের ট্র্যাকে যাচ্ছি!',
         'media_prev' => 'আগের ট্র্যাকে ফিরছি!',
+        'media_seek_forward' => 'ভিডিও ${localAction.seconds ?? 10} সেকেন্ড সামনে বাড়িয়ে দিচ্ছি!',
+        'media_seek_backward' => 'ভিডিও ${localAction.seconds ?? 10} সেকেন্ড পিছিয়ে দিচ্ছি!',
+        'youtube_play' => 'YouTube-এ "${localAction.target ?? "ভিডিও"}" চালু করে দিচ্ছি!',
+        'youtube' => 'YouTube-এ "${localAction.target ?? ""}" সার্চ করে দিচ্ছি!',
+        'search_in_app' => '${localAction.app?.isNotEmpty == true ? "${localAction.app}-এ " : ""}সার্চ বারে "${localAction.target ?? ""}" খুঁজে দিচ্ছি!',
         'open_app' => '${localAction.target ?? "অ্যাপ"} খুলে দিচ্ছি!',
         'dial' => '${localAction.target ?? "নম্বর"} ডায়াল করছি!',
         _ => 'ঠিক আছে, কাজটা করে দিচ্ছি!',

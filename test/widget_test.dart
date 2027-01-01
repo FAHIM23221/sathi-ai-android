@@ -157,4 +157,50 @@ void main() {
     expect(expRes.newExpenses.first.amount, 150);
     expect(expRes.newExpenses.first.isIncome, false);
   });
+
+  test('DeviceActionService detects YouTube play, in-app search, video seek, and camera capture/video', () {
+    final actions = DeviceActionService();
+
+    // Camera photo & video recording
+    expect(actions.detectLocalCommand('ক্যামেরা ওপেন করে ছবি ক্লিক করো')?.type, 'take_photo');
+    expect(actions.detectLocalCommand('take a photo')?.type, 'take_photo');
+    expect(actions.detectLocalCommand('ক্যামেরা ওপেন করে ভিডিও শুরু করো')?.type, 'start_video');
+    expect(actions.detectLocalCommand('record video')?.type, 'start_video');
+    expect(actions.detectLocalCommand('ভিডিও রেকর্ড বন্ধ করো')?.type, 'stop_video');
+    expect(actions.detectLocalCommand('stop recording')?.type, 'stop_video');
+
+    // Video seek ±N seconds (EN + BN digits)
+    final fwdBn = actions.detectLocalCommand('ভিডিও ১০ সেকেন্ড কাটো');
+    expect(fwdBn?.type, 'media_seek_forward');
+    expect(fwdBn?.seconds, 10);
+    final backBn = actions.detectLocalCommand('ভিডিও ২০ সেকেন্ড পিছনে নাও');
+    expect(backBn?.type, 'media_seek_backward');
+    expect(backBn?.seconds, 20);
+    final fwdEn = actions.detectLocalCommand('skip forward 15 seconds');
+    expect(fwdEn?.type, 'media_seek_forward');
+    expect(fwdEn?.seconds, 15);
+    final backEn = actions.detectLocalCommand('rewind 10 seconds');
+    expect(backEn?.type, 'media_seek_backward');
+    expect(backEn?.seconds, 10);
+
+    // YouTube direct video play
+    final ytPlayEn = actions.detectLocalCommand('open youtube and play lofi music');
+    expect(ytPlayEn?.type, 'youtube_play');
+    expect(ytPlayEn?.target, 'lofi music');
+    final ytPlayBn = actions.detectLocalCommand('ইউটিউব ওপেন করে বাংলা গান প্লে করো');
+    expect(ytPlayBn?.type, 'youtube_play');
+    expect(ytPlayBn?.target, 'বাংলা গান');
+
+    // YouTube & In-app search bar automation
+    final ytSearchEn = actions.detectLocalCommand('search flutter tutorial on youtube');
+    expect(ytSearchEn?.type, 'youtube');
+    expect(ytSearchEn?.target, 'flutter tutorial');
+    final searchBarBn = actions.detectLocalCommand('সার্চ বারে গিয়ে cricket highlights সার্চ করো');
+    expect(searchBarBn?.type, 'search_in_app');
+    expect(searchBarBn?.target, 'cricket highlights');
+    final appSearchBn = actions.detectLocalCommand('ফেসবুকে ফাহিম সার্চ করো');
+    expect(appSearchBn?.type, 'search_in_app');
+    expect(appSearchBn?.target, 'ফাহিম');
+    expect(appSearchBn?.app, 'ফেসবুক');
+  });
 }
